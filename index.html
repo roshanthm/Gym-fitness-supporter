@@ -1,0 +1,2974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Axion 2.5</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background: radial-gradient(circle at 50% 15%, #fbf4f5 0%, #f3ecee 48%, #e9e2e6 100%);
+      min-height: 100vh;
+      color: #ffffff;
+      overflow-x: hidden;
+    }
+
+    .phone-frame {
+      width: 364px;
+      height: 764px;
+      border-radius: 50px;
+      background: #080f18;
+      padding: 6px;
+      box-shadow:
+        0 35px 75px -15px rgba(11, 22, 34, 0.32),
+        0 12px 28px -8px rgba(11, 22, 34, 0.18),
+        0 0 0 2px #ffffff,
+        0 0 0 3.5px rgba(15, 25, 38, 0.14);
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .phone-frame.active-highlight {
+      box-shadow:
+        0 40px 85px -12px rgba(255, 106, 26, 0.25),
+        0 18px 36px -8px rgba(11, 22, 34, 0.28),
+        0 0 0 2.5px #FF6A1A,
+        0 0 0 5px rgba(255, 106, 26, 0.18);
+    }
+
+    .phone-frame:not(.active-highlight) {
+      display: none;
+    }
+
+    .phone-screen {
+      width: 100%;
+      height: 100%;
+      border-radius: 44px;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      user-select: none;
+    }
+
+    .screen-1-bg {
+      background:
+        radial-gradient(circle at 74% 38%, rgba(86, 146, 194, 0.45) 0%, rgba(30, 66, 98, 0.25) 34%, transparent 62%),
+        radial-gradient(circle at 22% 18%, rgba(32, 74, 112, 0.75) 0%, transparent 55%),
+        linear-gradient(165deg, #163756 0%, #10263c 42%, #0b1928 80%, #071019 100%);
+    }
+
+    .screen-2-bg, .screen-4-bg, .screen-5-bg, .screen-6-bg, .screen-7-bg {
+      background:
+        radial-gradient(circle at 82% 38%, rgba(124, 152, 174, 0.26) 0%, transparent 48%),
+        radial-gradient(circle at 20% 28%, rgba(32, 62, 88, 0.45) 0%, transparent 52%),
+        linear-gradient(175deg, #0b1622 0%, #112131 48%, #142636 78%, #0c141d 100%);
+    }
+
+    .screen-3-bg {
+      background:
+        radial-gradient(circle at 65% 42%, rgba(92, 114, 134, 0.34) 0%, transparent 52%),
+        radial-gradient(circle at 25% 75%, rgba(42, 58, 74, 0.42) 0%, transparent 50%),
+        linear-gradient(175deg, #101b27 0%, #152331 45%, #16212c 75%, #0c131b 100%);
+    }
+
+    .glass-btn {
+      background: rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      transition: all 0.2s ease;
+    }
+
+    .glass-btn:hover {
+      background: rgba(255, 255, 255, 0.15);
+      border-color: rgba(255, 255, 255, 0.26);
+      transform: scale(1.03);
+    }
+
+    .glass-btn:active {
+      transform: scale(0.96);
+    }
+
+    .glass-card-main {
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.05) 55%, rgba(210, 224, 236, 0.16) 100%);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 18px 38px rgba(5, 12, 20, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    }
+
+    .glass-subcard {
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.05) 100%);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    }
+
+    .glass-drawer {
+      background: linear-gradient(155deg, rgba(32, 54, 76, 0.62) 0%, rgba(160, 176, 190, 0.28) 55%, rgba(24, 38, 54, 0.72) 100%);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 20px 44px rgba(5, 11, 18, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+    }
+
+    .orange-glow-btn {
+      background: radial-gradient(circle at 35% 30%, #ffb347 0%, #ff6a1a 58%, #e04e05 100%);
+      box-shadow: 0 6px 20px rgba(255, 106, 26, 0.55), inset 0 1px 2px rgba(255, 255, 255, 0.55);
+      transition: all 0.2s ease;
+    }
+
+    .orange-glow-btn:hover {
+      transform: scale(1.04);
+      box-shadow: 0 8px 26px rgba(255, 106, 26, 0.75), inset 0 1px 2px rgba(255, 255, 255, 0.65);
+    }
+
+    .orange-glow-btn:active {
+      transform: scale(0.96);
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    @keyframes pulseRing {
+      0% { transform: scale(0.9); opacity: 0.85; }
+      70% { transform: scale(1.45); opacity: 0; }
+      100% { transform: scale(1.45); opacity: 0; }
+    }
+
+    .pulse-ring {
+      animation: pulseRing 2.2s infinite cubic-bezier(0.24, 0, 0.38, 1);
+      transform-origin: center;
+    }
+
+    @keyframes scanline {
+      0% { transform: translateY(-100%); }
+      100% { transform: translateY(240%); }
+    }
+    .scan-bar {
+      animation: scanline 2.4s linear infinite;
+    }
+  </style>
+</head>
+<body class="py-4 px-3 flex flex-col items-center justify-center">
+
+  <!-- Clean Top Screen Navigation Navbar Only -->
+  <nav aria-label="Screen Navigation" class="mb-4 flex flex-wrap items-center justify-center gap-1 bg-white/85 backdrop-blur-md p-1.5 rounded-full shadow-sm border border-slate-200/80">
+    <button onclick="focusPhone(1)" id="pill-1" class="px-3 py-1.5 rounded-full text-xs font-semibold transition-all text-slate-600 hover:text-slate-900">01 AI Coach</button>
+    <button onclick="focusPhone(2)" id="pill-2" class="px-3 py-1.5 rounded-full text-xs font-semibold transition-all bg-[#0B1622] text-white shadow-sm">02 Activity</button>
+    <button onclick="focusPhone(3)" id="pill-3" class="px-3 py-1.5 rounded-full text-xs font-semibold transition-all text-slate-600 hover:text-slate-900">03 Live Run</button>
+    <button onclick="focusPhone(4)" id="pill-4" class="px-3 py-1.5 rounded-full text-xs font-semibold transition-all text-slate-600 hover:text-slate-900">04 Workouts</button>
+    <button onclick="focusPhone(5)" id="pill-5" class="px-3 py-1.5 rounded-full text-xs font-semibold transition-all text-slate-600 hover:text-slate-900">05 Diet Plan</button>
+    <button onclick="focusPhone(6)" id="pill-6" class="px-3 py-1.5 rounded-full text-xs font-semibold transition-all text-slate-600 hover:text-slate-900">06 Analytics</button>
+    <button onclick="focusPhone(7)" id="pill-7" class="px-3 py-1.5 rounded-full text-xs font-semibold transition-all text-slate-600 hover:text-slate-900">07 Pose AI</button>
+  </nav>
+
+  <main class="flex items-center justify-center">
+
+    <!-- ========================================================= -->
+    <!-- SCREEN 01: AI COACH & RUNNING HERO ("Axion 2.5")          -->
+    <!-- ========================================================= -->
+    <section id="phone-1" class="phone-frame" aria-label="Screen 01: AI Coach">
+      <div class="phone-screen screen-1-bg">
+        <div class="absolute inset-0 w-full h-full pointer-events-none overflow-hidden">
+          <img
+            src="https://images.unsplash.com/photo-1552674605-db6ffd4facb5?auto=format&fit=crop&w=900&q=85"
+            alt="Athletic man sprinting mid-stride"
+            onerror="this.onerror=null;this.src='https://placehold.co/364x764/132c44/ffffff?text=Axion+Runner';"
+            class="w-full h-full object-cover object-[58%_26%] scale-[1.06] contrast-[1.08] saturate-[1.12] brightness-[0.88]"
+          />
+          <div
+            class="absolute inset-0"
+            style="background:
+              linear-gradient(180deg, rgba(13, 34, 54, 0.84) 0%, rgba(16, 42, 66, 0.34) 32%, rgba(11, 22, 34, 0.08) 54%, rgba(9, 19, 30, 0.88) 100%),
+              radial-gradient(circle at 76% 42%, rgba(76, 152, 206, 0.28) 0%, transparent 55%);"
+          ></div>
+        </div>
+
+        <div class="relative z-10 px-6 pt-3.5">
+          <div class="flex items-center justify-between text-[11px] font-semibold tracking-tight text-white/95 mb-3.5 px-1">
+            <span>9:40 PM</span>
+            <div class="flex items-center gap-1.5">
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <rect x="0" y="8" width="2.5" height="4" rx="0.8"/>
+                <rect x="4" y="6" width="2.5" height="6" rx="0.8"/>
+                <rect x="8" y="3" width="2.5" height="9" rx="0.8"/>
+                <rect x="12" y="0" width="2.5" height="12" rx="0.8" opacity="0.45"/>
+              </svg>
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <path d="M8 9.6a1.4 1.4 0 100 2.8 1.4 1.4 0 000-2.8zm-3.6-2.1a5.2 5.2 0 017.2 0l1.1-1.2a6.8 6.8 0 00-9.4 0l1.1 1.2zm-2.5-2.6a8.8 8.8 0 0112.2 0l1.1-1.2a10.4 10.4 0 00-14.4 0l1.1 1.2z"/>
+              </svg>
+              <div class="w-5 h-2.5 rounded-[3px] border border-white/60 p-[1px] flex items-center">
+                <div class="w-full h-full bg-white rounded-[1.5px]"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <button onclick="focusPhone(2)" title="Go to Activity Hub" class="w-10 h-10 rounded-full glass-btn flex items-center justify-center text-white/90">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+              </svg>
+            </button>
+
+            <div class="px-4 py-2 rounded-full glass-btn text-[11px] font-medium text-white/90 tracking-wide">
+              Axion 2.5
+            </div>
+
+            <button onclick="focusPhone(7)" title="Open Pose AI Trainer" class="w-10 h-10 rounded-full glass-btn flex items-center justify-center text-white/90">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 8h16M4 12h16M4 16h16"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="mt-5">
+            <h2 class="text-[28px] font-bold leading-[1.18] tracking-tight text-white drop-shadow-sm">
+              Train Smart<br/>
+              <span class="inline-flex items-center gap-1.5 mt-0.5">
+                <span>Stay</span>
+                <span class="bg-[#FF6A1A] text-white px-2.5 py-0.5 rounded-[3px] shadow-[0_6px_18px_rgba(255,106,26,0.45)]">Strong</span>
+              </span>
+            </h2>
+            <!-- Play Tutorials Glass Pill -->
+            <button onclick="focusPhone(7)" class="mt-3 px-4 py-2 rounded-full glass-btn text-[10px] font-bold tracking-wider uppercase text-white/95 inline-flex items-center gap-2">
+              <span>Play Tutorials</span>
+              <span class="text-[#FF6A1A]">▶</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Floating Mid-Right Heart Rate Callout Pill -->
+        <div class="relative z-10 flex items-center justify-end px-5 mt-20">
+          <div class="flex items-center gap-2">
+            <div class="relative flex items-center">
+              <span class="w-3.5 h-3.5 rounded-full bg-[#FF6A1A]/35 flex items-center justify-center">
+                <span class="w-2 h-2 rounded-full bg-[#FF6A1A]"></span>
+              </span>
+              <div class="w-11 border-t border-dashed border-white/75"></div>
+              <svg class="w-2.5 h-2.5 -ml-1 text-white/80" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+              </svg>
+            </div>
+
+            <div class="px-3.5 py-2 rounded-full glass-subcard flex items-center gap-2 text-xs font-semibold text-white shadow-lg">
+              <svg class="w-4 h-4 text-white/90" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 12h4l2.5-6 4 12 2.5-6H21"/>
+              </svg>
+              <span id="hero-bpm" class="tabular-nums font-bold">160</span>
+              <svg class="w-3.5 h-3.5 text-white/90" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Frosted AI Assistant Drawer -->
+        <div class="relative z-10 px-3.5 pb-2.5 mt-auto">
+          <div class="glass-drawer rounded-[30px] p-3.5">
+            <div class="grid grid-cols-3 gap-1.5 mb-3">
+              <button onclick="selectCoachMode('Power', this)" class="coach-chip active flex items-center justify-center gap-1.5 py-2 px-2 rounded-full bg-white/18 border border-white/30 text-[11px] font-medium text-white shadow-sm transition-all">
+                <svg class="w-3.5 h-3.5 text-[#FF6A1A]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z"/>
+                </svg>
+                <span>Power</span>
+              </button>
+
+              <button onclick="selectCoachMode('Mindset', this)" class="coach-chip flex items-center justify-center gap-1.5 py-2 px-2 rounded-full bg-white/5 border border-white/12 text-[11px] font-medium text-white/80 hover:bg-white/12 transition-all">
+                <svg class="w-3.5 h-3.5 text-white/80" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/>
+                </svg>
+                <span>Mindset</span>
+              </button>
+
+              <button onclick="selectCoachMode('Balance', this)" class="coach-chip flex items-center justify-center gap-1.5 py-2 px-2 rounded-full bg-white/5 border border-white/12 text-[11px] font-medium text-white/80 hover:bg-white/12 transition-all">
+                <svg class="w-3.5 h-3.5 text-white/80" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <circle cx="12" cy="6" r="2.5"/>
+                  <circle cx="6.5" cy="17" r="2.5"/>
+                  <circle cx="17.5" cy="17" r="2.5"/>
+                  <path stroke-linecap="round" d="M10.5 8.2L7.8 14.8M13.5 8.2l2.7 6.6M9 17h6"/>
+                </svg>
+                <span>Balance</span>
+              </button>
+            </div>
+
+            <div id="axion-reply-box" class="hidden mb-2.5 px-3 py-2 rounded-2xl bg-[#0B1622]/75 border border-[#FF6A1A]/40 text-[11px] leading-relaxed text-white/95">
+              <div class="flex items-center justify-between mb-0.5">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-[#FF6A1A]" id="axion-mode-tag">Axion • Power</span>
+                <button onclick="document.getElementById('axion-reply-box').classList.add('hidden')" class="text-white/50 hover:text-white text-xs">×</button>
+              </div>
+              <p id="axion-reply-text"></p>
+            </div>
+
+            <form onsubmit="handleCoachSubmit(event)" class="flex items-center gap-2 px-1.5 py-1 mb-3">
+              <svg class="w-4 h-4 text-white/85 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 4V2m0 14v-2M8 9h2m10 0h2M17.8 11.8L19 13M17.8 6.2L19 5M3 21l9-9M12.2 6.2L11 5"/>
+              </svg>
+              <input
+                id="axion-input"
+                type="text"
+                placeholder="Ask me anything..."
+                class="w-full bg-transparent text-xs text-white placeholder-white/75 focus:outline-none"
+              />
+            </form>
+
+            <div class="flex items-center justify-between pt-0.5">
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="insertSamplePrompt()" title="Insert Workout Prompt" class="w-9 h-9 rounded-full glass-btn flex items-center justify-center text-white/90">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/>
+                  </svg>
+                </button>
+                <button type="button" onclick="simulateVoiceInput()" title="Voice Prompt" class="w-9 h-9 rounded-full glass-btn flex items-center justify-center text-white/90">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"/>
+                  </svg>
+                </button>
+                <button type="button" onclick="triggerQuickTip()" title="Auto-Optimize Pace" class="w-9 h-9 rounded-full glass-btn flex items-center justify-center text-white/90">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 4V2m0 14v-2M8 9h2m10 0h2M17.8 11.8L19 13M17.8 6.2L19 5M3 21l9-9M12.2 6.2L11 5"/>
+                  </svg>
+                </button>
+              </div>
+
+              <button type="button" onclick="handleCoachSubmit(event)" title="Send to Axion 2.5" class="w-10 h-10 rounded-full orange-glow-btn flex items-center justify-center text-white">
+                <svg class="w-4 h-4 -rotate-12 translate-x-[0.5px]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="w-28 h-1 bg-white/85 rounded-full mx-auto mt-2.5"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SCREEN 02: DAILY ACTIVITY, TRAINING PLAN & BEGINNERS      -->
+    <!-- ========================================================= -->
+    <section id="phone-2" class="phone-frame active-highlight" aria-label="Screen 02: Daily Activity">
+      <div class="phone-screen screen-2-bg">
+        <div class="px-5 pt-3.5">
+          <div class="flex items-center justify-between text-[11px] font-semibold tracking-tight text-white/95 mb-3 px-1">
+            <span>9:40 PM</span>
+            <div class="flex items-center gap-1.5">
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <rect x="0" y="8" width="2.5" height="4" rx="0.8"/>
+                <rect x="4" y="6" width="2.5" height="6" rx="0.8"/>
+                <rect x="8" y="3" width="2.5" height="9" rx="0.8"/>
+                <rect x="12" y="0" width="2.5" height="12" rx="0.8" opacity="0.45"/>
+              </svg>
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <path d="M8 9.6a1.4 1.4 0 100 2.8 1.4 1.4 0 000-2.8zm-3.6-2.1a5.2 5.2 0 017.2 0l1.1-1.2a6.8 6.8 0 00-9.4 0l1.1 1.2zm-2.5-2.6a8.8 8.8 0 0112.2 0l1.1-1.2a10.4 10.4 0 00-14.4 0l1.1 1.2z"/>
+              </svg>
+              <div class="w-5 h-2.5 rounded-[3px] border border-white/60 p-[1px] flex items-center">
+                <div class="w-full h-full bg-white rounded-[1.5px]"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <div onclick="openProfileModal()" class="flex items-center gap-3 cursor-pointer group">
+              <div class="w-11 h-11 rounded-full bg-gradient-to-b from-[#4da3df] to-[#235d8c] p-0.5 overflow-hidden border border-white/30 shadow-md flex-shrink-0 group-hover:border-[#FF6A1A] transition-colors">
+                <img
+                  src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80"
+                  alt="Michael David"
+                  onerror="this.onerror=null;this.src='https://placehold.co/100x100/235d8c/ffffff?text=MD';"
+                  class="w-full h-full object-cover rounded-full"
+                />
+              </div>
+              <div>
+                <h2 class="text-[15px] font-bold text-white leading-tight">Michael David</h2>
+                <p id="user-goal-subtitle" class="text-[11px] text-white/60 mt-0.5">Welcome Back!</p>
+              </div>
+            </div>
+
+            <button onclick="openProfileModal()" title="Baseline & Wearables" class="relative w-10 h-10 rounded-full glass-btn flex items-center justify-center text-white/90">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Scrollable Dashboard Body -->
+        <div class="flex-1 px-4 mt-2.5 overflow-y-auto no-scrollbar space-y-2.5 pb-1">
+          <!-- Main Daily Activity Gauge Card -->
+          <div class="glass-card-main rounded-[28px] p-4">
+            <div class="flex items-start justify-between">
+              <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-full glass-subcard flex items-center justify-center text-white/90">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <rect x="4" y="4" width="16" height="16" rx="3"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 13h2.5l1.5-3 2 6 1.5-3H17"/>
+                  </svg>
+                </div>
+                <div>
+                  <h3 class="text-[14px] font-bold text-white leading-tight">Daily Activity</h3>
+                  <p class="text-[10.5px] text-white/65">Keep moving every day.</p>
+                </div>
+              </div>
+              <button onclick="focusPhone(7)" class="px-2.5 py-1 rounded-full bg-[#FF6A1A]/20 border border-[#FF6A1A]/40 text-[10px] font-bold text-[#FF6A1A] hover:bg-[#FF6A1A] hover:text-white transition-colors">
+                Pose AI ↗
+              </button>
+            </div>
+
+            <div class="relative flex flex-col items-center justify-center mt-1.5 mb-1">
+              <svg class="w-[236px] h-[132px] overflow-visible" viewBox="0 0 240 135">
+                <defs>
+                  <linearGradient id="orangeGaugeGrad" x1="20" y1="115" x2="175" y2="25" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#ff5e0e"/>
+                    <stop offset="55%" stop-color="#ff7426"/>
+                    <stop offset="100%" stop-color="#ff8c3b"/>
+                  </linearGradient>
+                  <filter id="dotGlow" x="-50%" y="-50%" width="200%" height="200%">
+                    <feGaussianBlur stdDeviation="2.5" result="blur"/>
+                    <feMerge>
+                      <feMergeNode in="blur"/>
+                      <feMergeNode in="SourceGraphic"/>
+                    </feMerge>
+                  </filter>
+                </defs>
+
+                <path
+                  d="M 28 116 A 92 92 0 1 1 212 116"
+                  fill="none"
+                  stroke="rgba(255, 255, 255, 0.22)"
+                  stroke-width="17"
+                  stroke-dasharray="4.5 4.5"
+                />
+
+                <path
+                  id="activity-arc"
+                  d="M 28 116 A 92 92 0 0 1 153.2 30.2"
+                  fill="none"
+                  stroke="url(#orangeGaugeGrad)"
+                  stroke-width="17"
+                  stroke-linecap="round"
+                />
+
+                <circle id="activity-dot" cx="149" cy="29" r="3.4" fill="#ffffff" filter="url(#dotGlow)"/>
+              </svg>
+
+              <div class="absolute bottom-2.5 flex flex-col items-center text-center">
+                <span id="activity-score-val" class="text-[32px] font-extrabold text-white leading-none tracking-tight tabular-nums">80</span>
+                <span class="text-[10.5px] font-medium text-white/75 mt-1">Activity Score</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 mt-1">
+              <button onclick="incrementSteps()" class="glass-subcard rounded-[20px] p-2.5 text-left hover:bg-white/15 transition-all group">
+                <div class="flex items-center gap-2">
+                  <div class="relative w-9 h-9 flex items-center justify-center flex-shrink-0">
+                    <svg class="w-9 h-9 -rotate-90" viewBox="0 0 40 40">
+                      <circle cx="20" cy="20" r="17" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.16)" stroke-width="2.2"/>
+                      <circle cx="20" cy="20" r="17" fill="none" stroke="#FF6A1A" stroke-width="2.2" stroke-dasharray="106.8" stroke-dashoffset="36" stroke-linecap="round"/>
+                    </svg>
+                    <svg class="w-3.5 h-3.5 text-white/90 absolute" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M9 13c-1.5 0-2.5-1.5-2.5-3.5S7.5 5 9 5s2.5 2 2.5 4.5S10.5 13 9 13zm0 2.5c1 0 1.8.8 1.8 1.8S10 19 9 19s-1.8-.7-1.8-1.7.8-1.8 1.8-1.8zm6-1c-1.5 0-2.5-1.5-2.5-3.5S13.5 6.5 15 6.5s2.5 2 2.5 4.5-1 3.5-2.5 3.5zm0 2.5c1 0 1.8.8 1.8 1.8s-.8 1.7-1.8 1.7-1.8-.7-1.8-1.7.8-1.8 1.8-1.8z"/>
+                    </svg>
+                  </div>
+                  <div class="text-[11px] font-semibold text-white leading-tight">Step<br/>Tracker</div>
+                </div>
+                <div class="mt-2 flex items-baseline gap-1">
+                  <span id="step-count" class="text-[18px] font-bold text-white tracking-tight tabular-nums">8792</span>
+                  <span class="text-[10px] text-white/70 font-medium">Step</span>
+                </div>
+              </button>
+
+              <button onclick="incrementFitFlow()" class="glass-subcard rounded-[20px] p-2.5 text-left hover:bg-white/15 transition-all group">
+                <div class="flex items-center gap-2">
+                  <div class="relative w-9 h-9 flex items-center justify-center flex-shrink-0">
+                    <svg class="w-9 h-9 -rotate-90" viewBox="0 0 40 40">
+                      <circle cx="20" cy="20" r="17" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.16)" stroke-width="2.2"/>
+                      <circle cx="20" cy="20" r="17" fill="none" stroke="#FF6A1A" stroke-width="2.2" stroke-dasharray="106.8" stroke-dashoffset="34" stroke-linecap="round"/>
+                    </svg>
+                    <svg class="w-3.5 h-3.5 text-white/90 absolute -rotate-45" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M6.5 9.5v5M17.5 9.5v5M4 10.5v3M20 10.5v3M6.5 12h11"/>
+                    </svg>
+                  </div>
+                  <div class="text-[11px] font-semibold text-white leading-tight">Fit<br/>Flow</div>
+                </div>
+                <div class="mt-2 flex items-baseline gap-1">
+                  <span id="fit-flow-mins" class="text-[18px] font-bold text-white tracking-tight tabular-nums">40</span>
+                  <span class="text-[10px] text-white/70 font-medium">/ 60 Min</span>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <!-- 7-Day Training Plan Calendar Strip (From Reference Image 1) -->
+          <div class="glass-subcard rounded-[24px] p-3.5">
+            <div class="flex items-center justify-between mb-2">
+              <h4 class="text-[13px] font-bold text-white">Training Plan</h4>
+              <span class="text-[10px] text-[#FF6A1A] font-semibold">Oct 10–16</span>
+            </div>
+            <div class="grid grid-cols-7 gap-1 text-center">
+              <button onclick="selectPlanDay(this, 'Upper Push & Run')" class="plan-day-btn py-1.5 rounded-2xl bg-white/5 border border-white/10 text-white/75 transition-all">
+                <span class="block text-[9px]">Mon</span>
+                <span class="block text-[11px] font-bold mt-0.5">10</span>
+              </button>
+              <button onclick="selectPlanDay(this, 'Core & Mobility')" class="plan-day-btn py-1.5 rounded-2xl bg-white/5 border border-white/10 text-white/75 transition-all">
+                <span class="block text-[9px]">Tue</span>
+                <span class="block text-[11px] font-bold mt-0.5">11</span>
+              </button>
+              <button onclick="selectPlanDay(this, 'HIIT Sprint Intervals')" class="plan-day-btn py-1.5 rounded-2xl bg-white/5 border border-white/10 text-white/75 transition-all">
+                <span class="block text-[9px]">Wed</span>
+                <span class="block text-[11px] font-bold mt-0.5">12</span>
+              </button>
+              <button onclick="selectPlanDay(this, 'Lower Body Exercises')" class="plan-day-btn active py-1.5 rounded-2xl bg-[#FF6A1A] border border-white/40 text-white shadow-[0_4px_14px_rgba(255,106,26,0.45)] transition-all">
+                <span class="block text-[9px]">Thu</span>
+                <span class="block text-[11px] font-bold mt-0.5">13</span>
+              </button>
+              <button onclick="selectPlanDay(this, 'Full Body Strength')" class="plan-day-btn py-1.5 rounded-2xl bg-white/5 border border-white/10 text-white/75 transition-all">
+                <span class="block text-[9px]">Fri</span>
+                <span class="block text-[11px] font-bold mt-0.5">14</span>
+              </button>
+              <button onclick="selectPlanDay(this, 'Tempo 10K Endurance')" class="plan-day-btn py-1.5 rounded-2xl bg-white/5 border border-white/10 text-white/75 transition-all">
+                <span class="block text-[9px]">Sat</span>
+                <span class="block text-[11px] font-bold mt-0.5">15</span>
+              </button>
+              <button onclick="selectPlanDay(this, 'Active Recovery Flow')" class="plan-day-btn py-1.5 rounded-2xl bg-white/5 border border-white/10 text-white/75 transition-all">
+                <span class="block text-[9px]">Sun</span>
+                <span class="block text-[11px] font-bold mt-0.5">16</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Exercise Process Card (From Reference Image 1) -->
+          <div class="relative rounded-[26px] overflow-hidden border border-white/16 p-3.5 shadow-lg">
+            <img
+              src="https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=700&q=80"
+              alt="Lower Body Exercises"
+              onerror="this.onerror=null;this.src='https://placehold.co/320x155/152636/ffffff?text=Lower+Body';"
+              class="absolute inset-0 w-full h-full object-cover brightness-[0.52]"
+            />
+            <div class="absolute inset-0 bg-gradient-to-r from-[#0B1622]/90 via-[#0B1622]/55 to-transparent"></div>
+            <div class="relative z-10">
+              <div class="flex items-center justify-between">
+                <span class="text-[10.5px] font-medium text-white/75">Exercise Process</span>
+                <span class="px-2.5 py-0.5 rounded-full glass-btn text-[9px] font-bold tracking-wider uppercase text-white">CARDIO SESSION</span>
+              </div>
+              <h4 id="exercise-process-title" class="text-[16px] font-bold text-white mt-1">Lower Body Exercises</h4>
+              <div class="flex items-center gap-2 mt-1.5">
+                <span class="px-2.5 py-0.5 rounded-full bg-white/12 text-[10px] font-semibold text-white/90">⏱ 01.50 Hrs</span>
+                <span class="px-2.5 py-0.5 rounded-full bg-white/12 text-[10px] font-semibold text-white/90">📅 45 Days</span>
+              </div>
+              <div class="flex items-center justify-between gap-2 mt-3">
+                <button onclick="focusPhone(4)" class="flex-1 py-2 px-3 rounded-full glass-btn text-[11px] font-semibold text-white flex items-center gap-2">
+                  <span class="w-5 h-5 rounded-full bg-[#FF6A1A] text-white flex items-center justify-center text-[10px]">→</span>
+                  <span>Swipe to Start</span>
+                </button>
+                <button onclick="cycleExerciseProcess()" class="px-4 py-2 rounded-full bg-[#0B1622]/90 border border-white/20 text-[11px] font-bold text-white hover:border-[#FF6A1A] transition-colors">
+                  Next ›
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Activities for Beginners (From Reference Image 1) -->
+          <div>
+            <div class="flex items-center justify-between px-1 mb-1.5">
+              <h4 class="text-[13px] font-bold text-white">Activities for Beginners</h4>
+              <button onclick="focusPhone(4)" class="text-[10.5px] font-semibold text-[#FF6A1A]">Explore all</button>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div onclick="launchPoseExercise('pushup')" class="relative rounded-[22px] overflow-hidden border border-white/15 h-[126px] p-2.5 flex flex-col justify-between cursor-pointer group">
+                <img src="https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?auto=format&fit=crop&w=400&q=80" alt="Upper Body Power" onerror="this.onerror=null;this.src='https://placehold.co/180x130/152636/ffffff?text=Upper+Body';" class="absolute inset-0 w-full h-full object-cover brightness-[0.65] group-hover:scale-105 transition-transform"/>
+                <div class="absolute inset-0 bg-gradient-to-t from-[#0B1622] via-transparent to-[#0B1622]/50"></div>
+                <div class="relative z-10 flex items-center gap-1 text-[9px] font-semibold text-white/90">
+                  <span class="px-1.5 py-0.5 rounded-full bg-black/45">30 Min</span>
+                  <span class="px-1.5 py-0.5 rounded-full bg-black/45">45 Days</span>
+                </div>
+                <p class="relative z-10 text-[11.5px] font-bold text-white leading-tight">Upper Body-Power</p>
+              </div>
+
+              <div onclick="launchPoseExercise('plank')" class="relative rounded-[22px] overflow-hidden border border-white/15 h-[126px] p-2.5 flex flex-col justify-between cursor-pointer group">
+                <img src="https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?auto=format&fit=crop&w=400&q=80" alt="Deep Stabilizer" onerror="this.onerror=null;this.src='https://placehold.co/180x130/152636/ffffff?text=Stabilizer';" class="absolute inset-0 w-full h-full object-cover brightness-[0.65] group-hover:scale-105 transition-transform"/>
+                <div class="absolute inset-0 bg-gradient-to-t from-[#0B1622] via-transparent to-[#0B1622]/50"></div>
+                <div class="relative z-10 flex items-center gap-1 text-[9px] font-semibold text-white/90">
+                  <span class="px-1.5 py-0.5 rounded-full bg-black/45">45 Min</span>
+                  <span class="px-1.5 py-0.5 rounded-full bg-black/45">25 Days</span>
+                </div>
+                <p class="relative z-10 text-[11.5px] font-bold text-white leading-tight">Deep Stabilizer</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Morning Run Preview Card -->
+          <div onclick="focusPhone(3)" class="relative rounded-[26px] overflow-hidden border border-white/16 p-4 h-[132px] flex flex-col justify-between cursor-pointer group shadow-lg">
+            <div class="absolute inset-0 w-full h-full">
+              <img
+                src="https://images.unsplash.com/photo-1476480862126-209bfaa8edc8?auto=format&fit=crop&w=700&q=80"
+                alt="Morning runner on open road"
+                onerror="this.onerror=null;this.src='https://placehold.co/320x145/1e2f40/ffffff?text=Morning+Run';"
+                class="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105 brightness-[0.82] contrast-[1.06]"
+              />
+              <div
+                class="absolute inset-0"
+                style="background: linear-gradient(180deg, rgba(14, 24, 36, 0.56) 0%, rgba(18, 28, 40, 0.25) 50%, rgba(11, 20, 30, 0.72) 100%);"
+              ></div>
+            </div>
+
+            <div class="relative z-10 flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-full glass-btn flex items-center justify-center text-white">
+                  <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/>
+                  </svg>
+                </div>
+                <div>
+                  <h4 class="text-[14px] font-bold text-white leading-tight drop-shadow">Morning Run</h4>
+                  <p class="text-[11px] text-white/80">Start your day.</p>
+                </div>
+              </div>
+
+              <div class="w-9 h-9 rounded-full bg-white/90 text-[#0B1622] flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8"/>
+                </svg>
+              </div>
+            </div>
+
+            <div class="relative z-10 flex items-baseline gap-1">
+              <span id="dash-run-km" class="text-[26px] font-extrabold text-white tracking-tight leading-none drop-shadow">10,58</span>
+              <span class="text-[12px] font-semibold text-white/90">Km</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4-Icon Floating Glass Navigation Dock -->
+        <div class="px-4 pb-2.5 pt-1.5 mt-auto">
+          <div class="flex items-center justify-center gap-3">
+            <button onclick="focusPhone(2)" title="Home Dashboard" class="w-11 h-11 rounded-full bg-[#FF6A1A] text-white flex items-center justify-center shadow-[0_6px_18px_rgba(255,106,26,0.45)] transition-transform hover:scale-105">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z"/>
+              </svg>
+            </button>
+
+            <button onclick="focusPhone(3)" title="Open Running Mode" class="w-11 h-11 rounded-full glass-btn text-white/85 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/>
+              </svg>
+            </button>
+
+            <button onclick="focusPhone(5)" title="Diet Plan" class="w-11 h-11 rounded-full glass-btn text-white/85 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18M8 3v6a4 4 0 008 0V3M18 3v18"/>
+              </svg>
+            </button>
+
+            <button onclick="focusPhone(1)" title="Open Axion 2.5 AI Coach" class="w-11 h-11 rounded-full orange-glow-btn text-white flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M18.5 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="w-28 h-1 bg-white/85 rounded-full mx-auto mt-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SCREEN 03: RUNNING MODE & LIVE ROUTE TRACKER              -->
+    <!-- ========================================================= -->
+    <section id="phone-3" class="phone-frame" aria-label="Screen 03: Live Run">
+      <div class="phone-screen screen-3-bg">
+        <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 750" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id="routeGlow" x="-25%" y="-25%" width="150%" height="150%">
+              <feGaussianBlur stdDeviation="3.5" result="blur"/>
+              <feMerge>
+                <feMergeNode in="blur"/>
+                <feMergeNode in="SourceGraphic"/>
+              </feMerge>
+            </filter>
+            <radialGradient id="mapGlow" cx="62%" cy="46%" r="48%">
+              <stop offset="0%" stop-color="#94a9bd" stop-opacity="0.34"/>
+              <stop offset="65%" stop-color="#2c3d4f" stop-opacity="0.12"/>
+              <stop offset="100%" stop-color="#0d1620" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+
+          <rect width="360" height="750" fill="url(#mapGlow)"/>
+
+          <g stroke="rgba(255,255,255,0.07)" stroke-width="1.2">
+            <path d="M-20 140 C80 155, 130 95, 220 110 C295 122, 330 85, 385 95"/>
+            <path d="M-20 215 C60 220, 125 180, 195 205 C265 230, 310 190, 385 205"/>
+            <path d="M-15 310 C55 285, 105 340, 175 320 C245 300, 300 355, 385 335"/>
+            <path d="M-20 425 C75 410, 110 475, 190 455 C265 435, 315 495, 385 470"/>
+            <path d="M-20 545 C65 535, 125 605, 210 580 C285 558, 320 620, 385 595"/>
+            <path d="M75 -10 C95 110, 45 210, 82 325 C115 430, 62 545, 95 760"/>
+            <path d="M265 -10 C240 125, 295 220, 260 345 C225 460, 290 565, 250 760"/>
+          </g>
+
+          <path d="M138 232 C178 212, 232 230, 274 276" stroke="rgba(255,106,26,0.22)" stroke-width="1.5" stroke-dasharray="3 3"/>
+          <path d="M210 448 C255 462, 295 455, 338 430" stroke="rgba(255,106,26,0.2)" stroke-width="1.5"/>
+
+          <path
+            d="M 96 314 C 122 365, 148 415, 174 468 C 186 492, 206 490, 214 464 C 224 432, 224 415, 238 386 C 254 352, 274 322, 286 286"
+            stroke="#FF6A1A"
+            stroke-width="2.6"
+            stroke-linecap="round"
+            fill="none"
+            filter="url(#routeGlow)"
+          />
+
+          <circle cx="242" cy="126" r="3.5" fill="#FF6A1A"/>
+          <circle cx="196" cy="246" r="6" fill="rgba(255,106,26,0.25)"/>
+          <circle cx="196" cy="246" r="3" fill="#FF6A1A"/>
+          <circle cx="84" cy="436" r="7" fill="rgba(255,106,26,0.25)"/>
+          <circle cx="84" cy="436" r="3.2" fill="#FF6A1A"/>
+          <circle cx="302" cy="442" r="3" fill="#FF6A1A"/>
+        </svg>
+
+        <div class="relative z-10 px-5 pt-3.5">
+          <div class="flex items-center justify-between text-[11px] font-semibold tracking-tight text-white/95 mb-3.5 px-1">
+            <span>9:40 PM</span>
+            <div class="flex items-center gap-1.5">
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <rect x="0" y="8" width="2.5" height="4" rx="0.8"/>
+                <rect x="4" y="6" width="2.5" height="6" rx="0.8"/>
+                <rect x="8" y="3" width="2.5" height="9" rx="0.8"/>
+                <rect x="12" y="0" width="2.5" height="12" rx="0.8" opacity="0.45"/>
+              </svg>
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <path d="M8 9.6a1.4 1.4 0 100 2.8 1.4 1.4 0 000-2.8zm-3.6-2.1a5.2 5.2 0 017.2 0l1.1-1.2a6.8 6.8 0 00-9.4 0l1.1 1.2zm-2.5-2.6a8.8 8.8 0 0112.2 0l1.1-1.2a10.4 10.4 0 00-14.4 0l1.1 1.2z"/>
+              </svg>
+              <div class="w-5 h-2.5 rounded-[3px] border border-white/60 p-[1px] flex items-center">
+                <div class="w-full h-full bg-white rounded-[1.5px]"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <button onclick="focusPhone(2)" title="Back to Dashboard" class="w-10 h-10 rounded-full glass-btn flex items-center justify-center text-white/90">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+              </svg>
+            </button>
+
+            <div class="px-4 py-2 rounded-full glass-btn text-[11px] font-medium text-white/90">
+              Morning Run
+            </div>
+
+            <button onclick="focusPhone(6)" title="View Run Analytics" class="w-10 h-10 rounded-full glass-btn flex items-center justify-center text-white/90">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="mt-4">
+            <h2 class="text-[24px] font-bold text-white tracking-tight">Running mode</h2>
+
+            <div class="flex items-center gap-2.5 mt-2.5">
+              <div class="flex items-center -space-x-2">
+                <img
+                  src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=120&q=80"
+                  alt="Runner 1"
+                  onerror="this.onerror=null;this.src='https://placehold.co/60x60/36648b/ffffff?text=R1';"
+                  class="w-7 h-7 rounded-full border-2 border-[#162331] object-cover"
+                />
+                <img
+                  src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=120&q=80"
+                  alt="Runner 2"
+                  onerror="this.onerror=null;this.src='https://placehold.co/60x60/7a523c/ffffff?text=R2';"
+                  class="w-7 h-7 rounded-full border-2 border-[#162331] object-cover"
+                />
+                <img
+                  src="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=120&q=80"
+                  alt="Runner 3"
+                  onerror="this.onerror=null;this.src='https://placehold.co/60x60/55748c/ffffff?text=R3';"
+                  class="w-7 h-7 rounded-full border-2 border-[#162331] object-cover"
+                />
+                <div class="w-7 h-7 rounded-full border-2 border-[#162331] bg-white/85 text-[#0B1622] flex items-center justify-center text-[10px] font-extrabold">
+                  20+
+                </div>
+              </div>
+              <span class="text-[11px] font-medium text-white/85">21 joined today</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="relative z-10 flex-1">
+          <div class="absolute left-[72px] top-[58px] flex items-center justify-center">
+            <span class="absolute w-10 h-10 rounded-full bg-[#FF6A1A]/35 pulse-ring"></span>
+            <div class="w-7 h-7 rounded-full bg-[#FF6A1A] border-2 border-white/85 shadow-[0_0_16px_#FF6A1A] flex items-center justify-center text-white">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.373-6-10a6 6 0 1112 0c0 4.627-6 10-6 10z"/>
+                <circle cx="12" cy="11" r="2"/>
+              </svg>
+            </div>
+          </div>
+
+          <div class="absolute right-[38px] top-[14px] flex flex-col items-center">
+            <div class="px-2.5 py-1 rounded-full glass-subcard text-[10px] font-semibold text-white mb-1.5 shadow">
+              4.3 km
+            </div>
+            <div class="w-9 h-9 rounded-full border-2 border-[#67b4e8] bg-[#2a5c85] overflow-hidden shadow-lg">
+              <img
+                src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=140&q=80"
+                alt="Runner at 4.3 km"
+                onerror="this.onerror=null;this.src='https://placehold.co/80x80/2a5c85/ffffff?text=4.3';"
+                class="w-full h-full object-cover"
+              />
+            </div>
+          </div>
+
+          <div class="absolute right-[104px] top-[128px] flex flex-col items-center">
+            <div class="px-2.5 py-1 rounded-full glass-subcard text-[10px] font-semibold text-white mb-1.5 shadow">
+              4.5 km
+            </div>
+            <div class="w-9 h-9 rounded-full border-2 border-[#FF6A1A] bg-[#5c483e] overflow-hidden shadow-lg">
+              <img
+                src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=140&q=80"
+                alt="Runner at 4.5 km"
+                onerror="this.onerror=null;this.src='https://placehold.co/80x80/5c483e/ffffff?text=4.5';"
+                class="w-full h-full object-cover"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div class="relative z-10 px-5 pb-2.5 flex flex-col items-center">
+          <div class="text-center">
+            <div id="run-timer" class="text-[42px] font-bold text-white leading-none tracking-tight tabular-nums drop-shadow">
+              45:25
+            </div>
+            <p class="text-[11px] font-medium text-white/65 mt-1">Total Duration</p>
+          </div>
+
+          <div class="flex flex-col items-center mt-3 mb-4">
+            <div class="w-7 h-7 rounded-full glass-btn flex items-center justify-center text-white/85 mb-1">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.373-6-10a6 6 0 1112 0c0 4.627-6 10-6 10z"/>
+                <circle cx="12" cy="11" r="2"/>
+              </svg>
+            </div>
+            <span id="run-distance" class="text-[15px] font-bold text-white leading-tight tabular-nums">1.25</span>
+            <span class="text-[11px] text-white/65">km</span>
+          </div>
+
+          <div class="w-full flex items-center justify-center gap-3.5">
+            <div class="w-[74px] h-[74px] rounded-full glass-subcard flex flex-col items-center justify-center text-center">
+              <div class="flex items-center gap-0.5 text-[10px] text-white/75">
+                <svg class="w-3 h-3 text-white/85" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z"/>
+                </svg>
+                <span>Kcal</span>
+              </div>
+              <span id="run-kcal" class="text-[16px] font-bold text-white mt-0.5 tabular-nums">638</span>
+            </div>
+
+            <button
+              id="run-toggle-btn"
+              onclick="toggleRunTimer()"
+              title="Start / Pause Live Run"
+              class="w-[74px] h-[74px] rounded-full glass-card-main flex items-center justify-center text-white hover:border-[#FF6A1A] hover:scale-105 active:scale-95 transition-all"
+            >
+              <svg id="play-icon" class="w-5 h-5 translate-x-[1px]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <polygon points="6 4 20 12 6 20 6 4"/>
+              </svg>
+              <svg id="pause-icon" class="w-5 h-5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <rect x="6" y="4" width="4" height="16" rx="1"/>
+                <rect x="14" y="4" width="4" height="16" rx="1"/>
+              </svg>
+            </button>
+
+            <div class="w-[74px] h-[74px] rounded-full glass-subcard flex flex-col items-center justify-center text-center">
+              <div class="flex items-center gap-0.5 text-[10px] text-white/75">
+                <svg class="w-3 h-3 text-white/85" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
+                </svg>
+                <span>bpm</span>
+              </div>
+              <span id="run-bpm" class="text-[16px] font-bold text-white mt-0.5 tabular-nums">120</span>
+            </div>
+          </div>
+
+          <div class="w-28 h-1 bg-white/85 rounded-full mx-auto mt-3"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SCREEN 04: FULL BODY WORKOUT DETAIL & PLAN (Ref Image 2)  -->
+    <!-- ========================================================= -->
+    <section id="phone-4" class="phone-frame" aria-label="Screen 04: Workouts">
+      <div class="phone-screen screen-4-bg">
+        <div class="px-5 pt-3.5">
+          <div class="flex items-center justify-between text-[11px] font-semibold tracking-tight text-white/95 mb-3 px-1">
+            <span>9:40 PM</span>
+            <div class="flex items-center gap-1.5">
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <rect x="0" y="8" width="2.5" height="4" rx="0.8"/>
+                <rect x="4" y="6" width="2.5" height="6" rx="0.8"/>
+                <rect x="8" y="3" width="2.5" height="9" rx="0.8"/>
+                <rect x="12" y="0" width="2.5" height="12" rx="0.8" opacity="0.45"/>
+              </svg>
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <path d="M8 9.6a1.4 1.4 0 100 2.8 1.4 1.4 0 000-2.8zm-3.6-2.1a5.2 5.2 0 017.2 0l1.1-1.2a6.8 6.8 0 00-9.4 0l1.1 1.2zm-2.5-2.6a8.8 8.8 0 0112.2 0l1.1-1.2a10.4 10.4 0 00-14.4 0l1.1 1.2z"/>
+              </svg>
+              <div class="w-5 h-2.5 rounded-[3px] border border-white/60 p-[1px] flex items-center">
+                <div class="w-full h-full bg-white rounded-[1.5px]"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <button onclick="focusPhone(2)" class="w-10 h-10 rounded-full glass-btn flex items-center justify-center text-white/90">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+              </svg>
+            </button>
+            <div class="px-4 py-2 rounded-full glass-btn text-[11px] font-medium text-white/90">Workout</div>
+            <button onclick="focusPhone(7)" title="Open Pose AI" class="px-3 py-1.5 rounded-full bg-[#FF6A1A] text-white text-[10px] font-bold shadow">
+              Pose AI ↗
+            </button>
+          </div>
+        </div>
+
+        <div class="px-4 mt-2.5 flex-1 overflow-y-auto no-scrollbar space-y-2.5 pb-1">
+          <!-- Full Body Workout Hero Card (From Reference Image 2) -->
+          <div class="relative rounded-[26px] overflow-hidden border border-white/16 p-4 shadow-xl">
+            <img
+              src="https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?auto=format&fit=crop&w=700&q=85"
+              alt="Full Body Workout"
+              onerror="this.onerror=null;this.src='https://placehold.co/320x180/142636/ffffff?text=Full+Body+Workout';"
+              class="absolute inset-0 w-full h-full object-cover brightness-[0.55]"
+            />
+            <div class="absolute inset-0 bg-gradient-to-t from-[#0B1622] via-[#0B1622]/45 to-transparent"></div>
+            <div class="relative z-10 pt-8">
+              <span class="px-2.5 py-0.5 rounded-full bg-[#FF6A1A]/25 border border-[#FF6A1A]/50 text-[9.5px] font-extrabold tracking-wider uppercase text-[#FF6A1A]">
+                FULL BODY
+              </span>
+              <h2 class="text-[20px] font-extrabold text-white tracking-tight mt-1">Full Body Workout</h2>
+              <p class="text-[11px] text-white/80 mt-0.5">⏱ 45 min &nbsp;•&nbsp; 📶 Moderate</p>
+
+              <button onclick="launchPoseExercise('pushup')" class="w-full mt-3 py-2.5 rounded-full orange-glow-btn text-xs font-extrabold text-white flex items-center justify-center gap-2 shadow-lg">
+                <span>▶</span>
+                <span>Start Workout</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- About This Workout + Filter Tags (From Reference Image 2) -->
+          <div class="glass-subcard rounded-[22px] p-3.5">
+            <h3 class="text-[13px] font-bold text-white">About This Workout</h3>
+            <p class="text-[10.5px] leading-relaxed text-white/70 mt-1">
+              A balanced full body routine designed to build strength, improve endurance and boost overall fitness. Perfect for all fitness levels.
+            </p>
+            <div class="flex items-center gap-1.5 mt-2.5">
+              <button onclick="filterRoutineTag('All', this)" class="wk-tag-btn px-3 py-1 rounded-full bg-[#FF6A1A] text-white text-[10px] font-bold">Strength</button>
+              <button onclick="filterRoutineTag('Endurance', this)" class="wk-tag-btn px-3 py-1 rounded-full glass-btn text-white/80 text-[10px] font-semibold">Endurance</button>
+              <button onclick="filterRoutineTag('Flexibility', this)" class="wk-tag-btn px-3 py-1 rounded-full glass-btn text-white/80 text-[10px] font-semibold">Flexibility</button>
+            </div>
+          </div>
+
+          <!-- Numbered 6-Exercise Workout Plan (From Reference Image 2, wired to Screen 07 Pose AI) -->
+          <div>
+            <div class="flex items-center justify-between px-1 mb-1.5">
+              <h3 class="text-[13px] font-bold text-white">Workout Plan</h3>
+              <span class="text-[10.5px] text-white/60 font-medium">6 Exercises</span>
+            </div>
+
+            <div class="space-y-2">
+              <div onclick="launchPoseExercise('pushup')" data-rtag="All" class="routine-row glass-subcard hover:bg-white/15 rounded-2xl p-2.5 flex items-center justify-between cursor-pointer transition-all">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-5 text-center text-[11px] font-extrabold text-[#FF6A1A]">1</span>
+                  <img src="https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?auto=format&fit=crop&w=120&q=80" alt="Push Ups" class="w-10 h-10 rounded-xl object-cover border border-white/15"/>
+                  <div>
+                    <h4 class="text-[12px] font-bold text-white">Push Ups</h4>
+                    <p class="text-[10px] text-white/65">3 sets • 12 reps</p>
+                  </div>
+                </div>
+                <span class="text-white/60 text-sm pr-1">›</span>
+              </div>
+
+              <div onclick="launchPoseExercise('squat')" data-rtag="All" class="routine-row glass-subcard hover:bg-white/15 rounded-2xl p-2.5 flex items-center justify-between cursor-pointer transition-all">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-5 text-center text-[11px] font-extrabold text-[#FF6A1A]">2</span>
+                  <img src="https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=120&q=80" alt="Squats" class="w-10 h-10 rounded-xl object-cover border border-white/15"/>
+                  <div>
+                    <h4 class="text-[12px] font-bold text-white">Squats</h4>
+                    <p class="text-[10px] text-white/65">3 sets • 15 reps</p>
+                  </div>
+                </div>
+                <span class="text-white/60 text-sm pr-1">›</span>
+              </div>
+
+              <div onclick="launchPoseExercise('lunge')" data-rtag="Endurance" class="routine-row glass-subcard hover:bg-white/15 rounded-2xl p-2.5 flex items-center justify-between cursor-pointer transition-all">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-5 text-center text-[11px] font-extrabold text-[#FF6A1A]">3</span>
+                  <img src="https://images.unsplash.com/photo-1552674605-db6ffd4facb5?auto=format&fit=crop&w=120&q=80" alt="Lunges" class="w-10 h-10 rounded-xl object-cover border border-white/15"/>
+                  <div>
+                    <h4 class="text-[12px] font-bold text-white">Lunges</h4>
+                    <p class="text-[10px] text-white/65">3 sets • 12 reps</p>
+                  </div>
+                </div>
+                <span class="text-white/60 text-sm pr-1">›</span>
+              </div>
+
+              <div onclick="launchPoseExercise('plank')" data-rtag="Flexibility" class="routine-row glass-subcard hover:bg-white/15 rounded-2xl p-2.5 flex items-center justify-between cursor-pointer transition-all">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-5 text-center text-[11px] font-extrabold text-[#FF6A1A]">4</span>
+                  <img src="https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?auto=format&fit=crop&w=120&q=80" alt="Plank" class="w-10 h-10 rounded-xl object-cover border border-white/15"/>
+                  <div>
+                    <h4 class="text-[12px] font-bold text-white">Plank</h4>
+                    <p class="text-[10px] text-white/65">3 sets • 45 sec</p>
+                  </div>
+                </div>
+                <span class="text-white/60 text-sm pr-1">›</span>
+              </div>
+
+              <div onclick="launchPoseExercise('bicep_curl')" data-rtag="All" class="routine-row glass-subcard hover:bg-white/15 rounded-2xl p-2.5 flex items-center justify-between cursor-pointer transition-all">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-5 text-center text-[11px] font-extrabold text-[#FF6A1A]">5</span>
+                  <img src="https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?auto=format&fit=crop&w=120&q=80" alt="Bicep Curls" class="w-10 h-10 rounded-xl object-cover border border-white/15"/>
+                  <div>
+                    <h4 class="text-[12px] font-bold text-white">Bicep Curls</h4>
+                    <p class="text-[10px] text-white/65">3 sets • 12 reps (L/R)</p>
+                  </div>
+                </div>
+                <span class="text-white/60 text-sm pr-1">›</span>
+              </div>
+
+              <div onclick="launchPoseExercise('leg_raise')" data-rtag="Flexibility" class="routine-row glass-subcard hover:bg-white/15 rounded-2xl p-2.5 flex items-center justify-between cursor-pointer transition-all">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-5 text-center text-[11px] font-extrabold text-[#FF6A1A]">6</span>
+                  <img src="https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?auto=format&fit=crop&w=120&q=80" alt="Leg Raises" class="w-10 h-10 rounded-xl object-cover border border-white/15"/>
+                  <div>
+                    <h4 class="text-[12px] font-bold text-white">Leg Raises</h4>
+                    <p class="text-[10px] text-white/65">3 sets • 15 reps</p>
+                  </div>
+                </div>
+                <span class="text-white/60 text-sm pr-1">›</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="px-4 pb-2.5 pt-1.5 mt-auto">
+          <div class="flex items-center justify-center gap-3">
+            <button onclick="focusPhone(2)" class="w-11 h-11 rounded-full glass-btn text-white/85 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z"/>
+              </svg>
+            </button>
+            <button onclick="focusPhone(4)" class="w-11 h-11 rounded-full bg-[#FF6A1A] text-white flex items-center justify-center shadow-[0_6px_18px_rgba(255,106,26,0.45)]">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>
+              </svg>
+            </button>
+            <button onclick="focusPhone(5)" class="w-11 h-11 rounded-full glass-btn text-white/85 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18M8 3v6a4 4 0 008 0V3M18 3v18"/>
+              </svg>
+            </button>
+            <button onclick="focusPhone(7)" class="w-11 h-11 rounded-full orange-glow-btn text-white flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/>
+              </svg>
+            </button>
+          </div>
+          <div class="w-28 h-1 bg-white/85 rounded-full mx-auto mt-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SCREEN 05: BALANCED DIET PLAN & MEALS (Ref Image 2)       -->
+    <!-- ========================================================= -->
+    <section id="phone-5" class="phone-frame" aria-label="Screen 05: Diet Plan">
+      <div class="phone-screen screen-5-bg">
+        <div class="px-5 pt-3.5">
+          <div class="flex items-center justify-between text-[11px] font-semibold tracking-tight text-white/95 mb-3 px-1">
+            <span>9:40 PM</span>
+            <div class="flex items-center gap-1.5">
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <rect x="0" y="8" width="2.5" height="4" rx="0.8"/>
+                <rect x="4" y="6" width="2.5" height="6" rx="0.8"/>
+                <rect x="8" y="3" width="2.5" height="9" rx="0.8"/>
+                <rect x="12" y="0" width="2.5" height="12" rx="0.8" opacity="0.45"/>
+              </svg>
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <path d="M8 9.6a1.4 1.4 0 100 2.8 1.4 1.4 0 000-2.8zm-3.6-2.1a5.2 5.2 0 017.2 0l1.1-1.2a6.8 6.8 0 00-9.4 0l1.1 1.2zm-2.5-2.6a8.8 8.8 0 0112.2 0l1.1-1.2a10.4 10.4 0 00-14.4 0l1.1 1.2z"/>
+              </svg>
+              <div class="w-5 h-2.5 rounded-[3px] border border-white/60 p-[1px] flex items-center">
+                <div class="w-full h-full bg-white rounded-[1.5px]"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <button onclick="focusPhone(2)" class="w-10 h-10 rounded-full glass-btn flex items-center justify-center text-white/90">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+              </svg>
+            </button>
+            <div class="px-4 py-2 rounded-full glass-btn text-[11px] font-medium text-white/90">Diet Plan</div>
+            <button onclick="resetMeals()" title="Reset Logged Meals" class="px-3 py-1.5 rounded-full glass-btn text-[10px] font-bold text-[#FF6A1A]">
+              Reset
+            </button>
+          </div>
+        </div>
+
+        <div class="px-4 mt-2.5 flex-1 overflow-y-auto no-scrollbar space-y-2.5 pb-1">
+          <!-- Balanced Diet Hero Banner (From Reference Image 2) -->
+          <div class="glass-card-main rounded-[26px] p-3.5 flex items-center justify-between gap-2.5">
+            <div class="flex-1">
+              <h2 class="text-[17px] font-extrabold text-white leading-snug">Balanced Diet<br/>for a Better You</h2>
+              <p class="text-[10.5px] text-white/70 mt-1">Healthy meals. More energy.<br/>Real results.</p>
+            </div>
+            <img
+              src="https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=260&q=80"
+              alt="Healthy Meal Bowl"
+              onerror="this.onerror=null;this.src='https://placehold.co/110x110/162a3d/ffffff?text=Meal';"
+              class="w-20 h-20 rounded-full object-cover border-2 border-[#FF6A1A]/60 shadow-lg flex-shrink-0"
+            />
+          </div>
+
+          <!-- 3-Stat Glass Row: 1,850 Daily Calories, 4 Meals a Day, Balanced Nutrition -->
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="glass-subcard rounded-2xl p-2.5">
+              <span class="text-[#FF6A1A] text-xs font-bold">🔥</span>
+              <p id="diet-kcal-logged" class="text-[14px] font-extrabold text-white mt-0.5 tabular-nums">1,850</p>
+              <p class="text-[9.5px] text-white/65">Daily Calories</p>
+            </div>
+            <div class="glass-subcard rounded-2xl p-2.5">
+              <span class="text-[#FF6A1A] text-xs font-bold">🍴</span>
+              <p id="diet-meals-count" class="text-[14px] font-extrabold text-white mt-0.5 tabular-nums">4</p>
+              <p class="text-[9.5px] text-white/65">Meals a Day</p>
+            </div>
+            <div class="glass-subcard rounded-2xl p-2.5">
+              <span class="text-emerald-400 text-xs font-bold">🍃</span>
+              <p class="text-[13px] font-extrabold text-white mt-0.5">Balanced</p>
+              <p class="text-[9.5px] text-white/65">Nutrition</p>
+            </div>
+          </div>
+
+          <!-- Dynamic Calorie Progress Strip -->
+          <div class="glass-subcard rounded-2xl px-3 py-2">
+            <div class="flex items-center justify-between text-[10px] mb-1">
+              <span class="text-white/70 font-medium">Logged Intake</span>
+              <span id="diet-progress-label" class="font-bold text-[#FF6A1A] tabular-nums">0 / 1,850 kcal</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-white/12 overflow-hidden">
+              <div id="diet-progress-bar" class="h-full bg-[#FF6A1A] transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Today / This Week / Custom Filter Pills -->
+          <div class="grid grid-cols-3 gap-1.5">
+            <button onclick="selectDietTab(this, 'Today')" class="diet-tab-btn py-1.5 rounded-full bg-[#FF6A1A] text-white text-[11px] font-bold">Today</button>
+            <button onclick="selectDietTab(this, 'This Week')" class="diet-tab-btn py-1.5 rounded-full glass-btn text-white/80 text-[11px] font-semibold">This Week</button>
+            <button onclick="selectDietTab(this, 'Custom')" class="diet-tab-btn py-1.5 rounded-full glass-btn text-white/80 text-[11px] font-semibold">Custom</button>
+          </div>
+
+          <!-- Meals for Today List (Exact 4 Meals from Reference Image 2) -->
+          <div>
+            <h3 class="text-[13px] font-bold text-white px-1 mb-1.5">Meals for Today</h3>
+            <div class="space-y-2">
+              <div onclick="toggleMealLog(this, 420, 'Breakfast')" class="meal-card glass-subcard hover:bg-white/15 rounded-2xl p-2.5 flex items-center justify-between gap-2 cursor-pointer transition-all">
+                <div class="flex items-center gap-2.5">
+                  <img src="https://images.unsplash.com/photo-1517673132405-a56a62b18caf?auto=format&fit=crop&w=120&q=80" alt="Breakfast" class="w-11 h-11 rounded-xl object-cover border border-white/15 flex-shrink-0"/>
+                  <div>
+                    <h4 class="text-[12px] font-bold text-white">Breakfast</h4>
+                    <p class="text-[9.5px] text-white/60">7:00 AM • Oats with banana, nuts & chia seeds</p>
+                    <span class="inline-block mt-0.5 text-[10px] font-bold text-[#FF6A1A]">🔥 420 kcal</span>
+                  </div>
+                </div>
+                <span class="meal-check w-7 h-7 rounded-full bg-[#FF6A1A] text-white flex items-center justify-center text-xs font-bold flex-shrink-0">→</span>
+              </div>
+
+              <div onclick="toggleMealLog(this, 200, 'Mid Morning Snack')" class="meal-card glass-subcard hover:bg-white/15 rounded-2xl p-2.5 flex items-center justify-between gap-2 cursor-pointer transition-all">
+                <div class="flex items-center gap-2.5">
+                  <img src="https://images.unsplash.com/photo-1488477181946-6428a0291777?auto=format&fit=crop&w=120&q=80" alt="Mid Morning Snack" class="w-11 h-11 rounded-xl object-cover border border-white/15 flex-shrink-0"/>
+                  <div>
+                    <h4 class="text-[12px] font-bold text-white">Mid Morning Snack</h4>
+                    <p class="text-[9.5px] text-white/60">10:30 AM • Greek yogurt with berries</p>
+                    <span class="inline-block mt-0.5 text-[10px] font-bold text-[#FF6A1A]">🔥 200 kcal</span>
+                  </div>
+                </div>
+                <span class="meal-check w-7 h-7 rounded-full bg-[#FF6A1A] text-white flex items-center justify-center text-xs font-bold flex-shrink-0">→</span>
+              </div>
+
+              <div onclick="toggleMealLog(this, 550, 'Lunch')" class="meal-card glass-subcard hover:bg-white/15 rounded-2xl p-2.5 flex items-center justify-between gap-2 cursor-pointer transition-all">
+                <div class="flex items-center gap-2.5">
+                  <img src="https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=120&q=80" alt="Lunch" class="w-11 h-11 rounded-xl object-cover border border-white/15 flex-shrink-0"/>
+                  <div>
+                    <h4 class="text-[12px] font-bold text-white">Lunch</h4>
+                    <p class="text-[9.5px] text-white/60">1:00 PM • Grilled chicken, quinoa, vegetables</p>
+                    <span class="inline-block mt-0.5 text-[10px] font-bold text-[#FF6A1A]">🔥 550 kcal</span>
+                  </div>
+                </div>
+                <span class="meal-check w-7 h-7 rounded-full bg-[#FF6A1A] text-white flex items-center justify-center text-xs font-bold flex-shrink-0">→</span>
+              </div>
+
+              <div onclick="toggleMealLog(this, 250, 'Evening Snack')" class="meal-card glass-subcard hover:bg-white/15 rounded-2xl p-2.5 flex items-center justify-between gap-2 cursor-pointer transition-all">
+                <div class="flex items-center gap-2.5">
+                  <img src="https://images.unsplash.com/photo-1568702846914-96b305d2aaeb?auto=format&fit=crop&w=120&q=80" alt="Evening Snack" class="w-11 h-11 rounded-xl object-cover border border-white/15 flex-shrink-0"/>
+                  <div>
+                    <h4 class="text-[12px] font-bold text-white">Evening Snack</h4>
+                    <p class="text-[9.5px] text-white/60">4:30 PM • Apple with peanut butter</p>
+                    <span class="inline-block mt-0.5 text-[10px] font-bold text-[#FF6A1A]">🔥 250 kcal</span>
+                  </div>
+                </div>
+                <span class="meal-check w-7 h-7 rounded-full bg-[#FF6A1A] text-white flex items-center justify-center text-xs font-bold flex-shrink-0">→</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="px-4 pb-2.5 pt-1.5 mt-auto">
+          <div class="flex items-center justify-center gap-3">
+            <button onclick="focusPhone(2)" class="w-11 h-11 rounded-full glass-btn text-white/85 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z"/>
+              </svg>
+            </button>
+            <button onclick="focusPhone(4)" class="w-11 h-11 rounded-full glass-btn text-white/85 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>
+              </svg>
+            </button>
+            <button onclick="focusPhone(5)" class="w-11 h-11 rounded-full bg-[#FF6A1A] text-white flex items-center justify-center shadow-[0_6px_18px_rgba(255,106,26,0.45)]">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18M8 3v6a4 4 0 008 0V3M18 3v18"/>
+              </svg>
+            </button>
+            <button onclick="focusPhone(6)" class="w-11 h-11 rounded-full orange-glow-btn text-white flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+              </svg>
+            </button>
+          </div>
+          <div class="w-28 h-1 bg-white/85 rounded-full mx-auto mt-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SCREEN 06: ANALYTICS, GOALS & WEEKLY PROGRESS             -->
+    <!-- ========================================================= -->
+    <section id="phone-6" class="phone-frame" aria-label="Screen 06: Analytics">
+      <div class="phone-screen screen-6-bg">
+        <div class="px-5 pt-3.5">
+          <div class="flex items-center justify-between text-[11px] font-semibold tracking-tight text-white/95 mb-3.5 px-1">
+            <span>9:40 PM</span>
+            <div class="flex items-center gap-1.5">
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <rect x="0" y="8" width="2.5" height="4" rx="0.8"/>
+                <rect x="4" y="6" width="2.5" height="6" rx="0.8"/>
+                <rect x="8" y="3" width="2.5" height="9" rx="0.8"/>
+                <rect x="12" y="0" width="2.5" height="12" rx="0.8" opacity="0.45"/>
+              </svg>
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <path d="M8 9.6a1.4 1.4 0 100 2.8 1.4 1.4 0 000-2.8zm-3.6-2.1a5.2 5.2 0 017.2 0l1.1-1.2a6.8 6.8 0 00-9.4 0l1.1 1.2zm-2.5-2.6a8.8 8.8 0 0112.2 0l1.1-1.2a10.4 10.4 0 00-14.4 0l1.1 1.2z"/>
+              </svg>
+              <div class="w-5 h-2.5 rounded-[3px] border border-white/60 p-[1px] flex items-center">
+                <div class="w-full h-full bg-white rounded-[1.5px]"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <button onclick="focusPhone(2)" class="w-10 h-10 rounded-full glass-btn flex items-center justify-center text-white/90">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+              </svg>
+            </button>
+            <div class="px-4 py-2 rounded-full glass-btn text-[11px] font-medium text-white/90">Analytics</div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="openGoalsModal()" title="Edit Daily & Weekly Goals" class="px-2.5 py-1.5 rounded-full glass-btn text-[10px] font-bold text-[#FF6A1A]">
+                Goals ✎
+              </button>
+              <button onclick="shareSummaryCard()" title="Share Summary" class="w-9 h-9 rounded-full glass-btn flex items-center justify-center text-white/90">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8M16 6l-4-4-4 4M12 2v13"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="px-4 mt-2.5 flex-1 overflow-y-auto no-scrollbar space-y-2.5">
+          <!-- Weekly 7-Day Bar Chart + Active Workout Days -->
+          <div class="glass-card-main rounded-[26px] p-4">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h3 class="text-[15px] font-bold text-white">Your Progress</h3>
+                <p id="weekly-days-label" class="text-[11px] text-white/65">Active Days: <span class="text-[#FF6A1A] font-bold">4 / 5</span> • <span id="today-total-reps" class="text-white font-semibold">42</span> reps today</p>
+              </div>
+              <button onclick="openGoalsModal()" class="px-2.5 py-1 rounded-full glass-subcard text-[10px] font-semibold text-[#FF6A1A]">Week ▾</button>
+            </div>
+
+            <div id="analytics-bars" class="grid grid-cols-7 gap-2 items-end h-[108px] pt-2 px-1">
+              <div class="flex flex-col items-center gap-1.5 h-full justify-end">
+                <div class="w-full bg-white/15 rounded-full h-[46%]"></div>
+                <span class="text-[10px] text-white/60">Mo</span>
+              </div>
+              <div class="flex flex-col items-center gap-1.5 h-full justify-end">
+                <div class="w-full bg-white/15 rounded-full h-[64%]"></div>
+                <span class="text-[10px] text-white/60">Tu</span>
+              </div>
+              <div class="flex flex-col items-center gap-1.5 h-full justify-end">
+                <div class="w-full bg-[#FF6A1A] shadow-[0_0_16px_rgba(255,106,26,0.5)] rounded-full h-[94%]"></div>
+                <span class="text-[10px] font-bold text-[#FF6A1A]">We</span>
+              </div>
+              <div class="flex flex-col items-center gap-1.5 h-full justify-end">
+                <div class="w-full bg-white/15 rounded-full h-[54%]"></div>
+                <span class="text-[10px] text-white/60">Th</span>
+              </div>
+              <div class="flex flex-col items-center gap-1.5 h-full justify-end">
+                <div id="fri-bar" class="w-full bg-[#FF6A1A] shadow-[0_0_16px_rgba(255,106,26,0.5)] rounded-full h-[86%] transition-all"></div>
+                <span class="text-[10px] font-bold text-[#FF6A1A]">Fr</span>
+              </div>
+              <div class="flex flex-col items-center gap-1.5 h-full justify-end">
+                <div class="w-full bg-white/15 rounded-full h-[40%]"></div>
+                <span class="text-[10px] text-white/60">Sa</span>
+              </div>
+              <div class="flex flex-col items-center gap-1.5 h-full justify-end">
+                <div class="w-full bg-white/15 rounded-full h-[68%]"></div>
+                <span class="text-[10px] text-white/60">Su</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="rounded-[22px] p-3.5 bg-[#FF6A1A] text-white shadow-[0_10px_24px_rgba(255,106,26,0.35)]">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-semibold text-white/90">Average Pace</span>
+                <span class="w-6 h-6 rounded-full bg-black/20 flex items-center justify-center text-xs">↗</span>
+              </div>
+              <div class="mt-2 flex items-baseline gap-1">
+                <span class="text-[22px] font-extrabold tabular-nums">4:18</span>
+                <span class="text-[11px] font-medium text-white/90">/km</span>
+              </div>
+            </div>
+
+            <div class="glass-subcard rounded-[22px] p-3.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-semibold text-white/75">Average Time</span>
+                <span class="w-6 h-6 rounded-full glass-btn flex items-center justify-center text-xs">↗</span>
+              </div>
+              <div class="mt-2 flex items-baseline gap-1">
+                <span class="text-[22px] font-extrabold text-white tabular-nums">1.25</span>
+                <span class="text-[11px] font-medium text-white/70">h</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Recent Synced Sessions List -->
+          <div class="glass-subcard rounded-[22px] p-3.5">
+            <div class="flex items-center justify-between mb-2">
+              <h4 class="text-[13px] font-bold text-white">Recent Synced Sessions</h4>
+              <span class="text-[10px] text-white/60">POST /api/stats/record</span>
+            </div>
+            <div id="analytics-sessions-list" class="space-y-2">
+              <div onclick="focusPhone(7)" class="flex items-center justify-between p-2 rounded-xl bg-white/5 hover:bg-white/10 cursor-pointer transition-colors">
+                <div>
+                  <p class="text-[12px] font-semibold text-white">Barbell & Air Squats (Pose AI)</p>
+                  <p class="text-[10px] text-white/65">24 reps • Form Score 94% • 0 errors</p>
+                </div>
+                <span class="text-xs text-[#FF6A1A] font-bold">94%</span>
+              </div>
+              <div onclick="focusPhone(3)" class="flex items-center justify-between p-2 rounded-xl bg-white/5 hover:bg-white/10 cursor-pointer transition-colors">
+                <div>
+                  <p class="text-[12px] font-semibold text-white">Morning River Loop</p>
+                  <p class="text-[10px] text-white/65">10.58 km • 45:25 • 638 Kcal</p>
+                </div>
+                <span class="text-xs text-white/70 font-bold">↗</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="px-4 pb-2.5 pt-2 mt-auto">
+          <div class="flex items-center justify-center gap-3">
+            <button onclick="focusPhone(2)" class="w-11 h-11 rounded-full glass-btn text-white/85 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z"/>
+              </svg>
+            </button>
+            <button onclick="focusPhone(3)" class="w-11 h-11 rounded-full glass-btn text-white/85 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/>
+              </svg>
+            </button>
+            <button onclick="focusPhone(6)" class="w-11 h-11 rounded-full bg-[#FF6A1A] text-white flex items-center justify-center shadow-[0_6px_18px_rgba(255,106,26,0.45)]">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+              </svg>
+            </button>
+            <button onclick="focusPhone(7)" title="Open Pose AI" class="w-11 h-11 rounded-full orange-glow-btn text-white flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/>
+              </svg>
+            </button>
+          </div>
+          <div class="w-28 h-1 bg-white/85 rounded-full mx-auto mt-2.5"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SCREEN 07: AI POSE TRACKING, FORM COACH & VIDEO REVIEW    -->
+    <!-- ========================================================= -->
+    <section id="phone-7" class="phone-frame" aria-label="Screen 07: Pose AI Trainer & Video Review">
+      <div class="phone-screen screen-7-bg">
+
+        <!-- Status Bar & Top Mode Switcher -->
+        <div class="px-4 pt-3">
+          <div class="flex items-center justify-between text-[11px] font-semibold tracking-tight text-white/95 mb-2.5 px-1">
+            <span>9:40 PM</span>
+            <div class="flex items-center gap-1.5">
+              <span id="backend-status-badge" class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-white/75">API Ready</span>
+              <svg class="w-3.5 h-3" viewBox="0 0 16 12" fill="currentColor">
+                <rect x="0" y="8" width="2.5" height="4" rx="0.8"/>
+                <rect x="4" y="6" width="2.5" height="6" rx="0.8"/>
+                <rect x="8" y="3" width="2.5" height="9" rx="0.8"/>
+                <rect x="12" y="0" width="2.5" height="12" rx="0.8" opacity="0.45"/>
+              </svg>
+              <div class="w-5 h-2.5 rounded-[3px] border border-white/60 p-[1px] flex items-center">
+                <div class="w-full h-full bg-white rounded-[1.5px]"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Header Row -->
+          <div class="flex items-center justify-between mb-2">
+            <button onclick="focusPhone(2)" title="Back to Dashboard" class="w-9 h-9 rounded-full glass-btn flex items-center justify-center text-white/90">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+              </svg>
+            </button>
+
+            <!-- Live Camera vs Video Upload Mode Switcher -->
+            <div class="flex items-center bg-white/10 p-0.5 rounded-full border border-white/15">
+              <button onclick="switchPoseTab('live')" id="pose-tab-live" class="px-3 py-1 rounded-full text-[11px] font-bold bg-[#FF6A1A] text-white transition-all">
+                Live Camera
+              </button>
+              <button onclick="switchPoseTab('video')" id="pose-tab-video" class="px-3 py-1 rounded-full text-[11px] font-semibold text-white/75 hover:text-white transition-all">
+                Video Upload
+              </button>
+            </div>
+
+            <button onclick="openGoalsModal()" title="Daily & Weekly Goals" class="w-9 h-9 rounded-full glass-btn flex items-center justify-center text-white/90">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- CONTAINER A: Exercise Selector Bar (13 Exercises + Category Pills + Custom Modal) -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-1">
+              <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                <button onclick="filterPoseCategory('All', this)" class="pose-cat-pill px-2.5 py-1 rounded-full bg-white text-[#0B1622] text-[10px] font-bold">All (13)</button>
+                <button onclick="filterPoseCategory('Strength', this)" class="pose-cat-pill px-2.5 py-1 rounded-full glass-btn text-white/80 text-[10px] font-medium">Strength</button>
+                <button onclick="filterPoseCategory('Core', this)" class="pose-cat-pill px-2.5 py-1 rounded-full glass-btn text-white/80 text-[10px] font-medium">Core</button>
+                <button onclick="filterPoseCategory('Mobility', this)" class="pose-cat-pill px-2.5 py-1 rounded-full glass-btn text-white/80 text-[10px] font-medium">Mobility</button>
+              </div>
+              <button onclick="openCustomExerciseModal()" class="px-2.5 py-1 rounded-full bg-[#FF6A1A]/20 border border-[#FF6A1A]/50 text-[#FF6A1A] text-[10px] font-bold whitespace-nowrap hover:bg-[#FF6A1A] hover:text-white transition-colors">
+                + Custom
+              </button>
+            </div>
+
+            <!-- Horizontal Scrollable Exercise Chips -->
+            <div id="pose-exercise-chips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              <!-- Populated dynamically by JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- SCROLLABLE MAIN WORKSPACE (Switches between Live Camera & Video Review) -->
+        <div class="flex-1 px-4 mt-1.5 overflow-y-auto no-scrollbar space-y-2.5 pb-1">
+
+          <!-- ======================================================= -->
+          <!-- VIEW 1: LIVE CAMERA TRAINER + GLANCEABLE TELEMETRY HUD  -->
+          <!-- ======================================================= -->
+          <div id="pose-live-view" class="space-y-2.5">
+
+            <!-- CONTAINER B: Full-Body Camera Viewport (object-fit: contain, never cropped) -->
+            <div class="relative rounded-[24px] overflow-hidden bg-[#060c13] border border-white/16 shadow-xl">
+              <div class="relative w-full aspect-[4/3] bg-[#060c13] flex items-center justify-center overflow-hidden">
+
+                <!-- Live Webcam Video Element (strictly object-fit: contain) -->
+                <video id="pose-webcam-video" autoplay playsinline muted class="w-full h-full object-contain hidden"></video>
+
+                <!-- Simulated Full-Body Camera Feed / Fallback Backdrop (object-fit: contain) -->
+                <div id="pose-sim-stage" class="relative w-full h-full flex items-center justify-center bg-gradient-to-b from-[#0d1926] to-[#060c13]">
+                  <img
+                    src="https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=640&q=80"
+                    alt="Full-body workout reference"
+                    onerror="this.onerror=null;this.src='https://placehold.co/480x360/0b1622/ffffff?text=Full+Body+Pose+Frame';"
+                    class="w-full h-full object-contain opacity-45"
+                  />
+                  <div class="scan-bar absolute inset-x-0 h-8 bg-gradient-to-b from-transparent via-[#FF6A1A]/15 to-transparent pointer-events-none"></div>
+                </div>
+
+                <!-- Live Biomechanical SVG Skeleton + Joint Angle Overlay -->
+                <svg id="pose-skeleton-svg" viewBox="0 0 320 240" class="absolute inset-0 w-full h-full pointer-events-none">
+                  <g id="skeleton-bones" stroke="#22c55e" stroke-width="3" stroke-linecap="round" fill="none">
+                    <circle id="sk-head" cx="160" cy="40" r="13" stroke="#ffffff" stroke-width="2"/>
+                    <line id="sk-shoulders" x1="136" y1="68" x2="184" y2="68"/>
+                    <line id="sk-spine" x1="160" y1="68" x2="160" y2="126"/>
+                    <line id="sk-hips" x1="142" y1="126" x2="178" y2="126"/>
+                    <polyline id="sk-l-arm" points="136,68 118,98 112,128"/>
+                    <polyline id="sk-r-arm" points="184,68 202,98 208,128"/>
+                    <polyline id="sk-l-leg" points="142,126 130,172 134,216"/>
+                    <polyline id="sk-r-leg" points="178,126 190,172 186,216"/>
+                  </g>
+                  <g id="skeleton-joints" fill="#FF6A1A" stroke="#ffffff" stroke-width="1.5">
+                    <circle cx="136" cy="68" r="4"/>
+                    <circle cx="184" cy="68" r="4"/>
+                    <circle id="jt-l-elbow" cx="118" cy="98" r="4"/>
+                    <circle id="jt-r-elbow" cx="202" cy="98" r="4"/>
+                    <circle cx="142" cy="126" r="4"/>
+                    <circle cx="178" cy="126" r="4"/>
+                    <circle id="jt-l-knee" cx="130" cy="172" r="4.5"/>
+                    <circle id="jt-r-knee" cx="190" cy="172" r="4.5"/>
+                  </g>
+                  <g id="angle-badge-group">
+                    <rect x="200" y="156" width="66" height="22" rx="11" fill="rgba(11,22,34,0.85)" stroke="#FF6A1A" stroke-width="1.2"/>
+                    <text id="skeleton-angle-text" x="233" y="170" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="800">168°</text>
+                  </g>
+                </svg>
+
+                <!-- Top-Left Camera Source & Live Status -->
+                <div class="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1">
+                  <button onclick="toggleCameraSource()" id="cam-source-btn" class="px-2.5 py-1 rounded-full bg-[#0B1622]/85 backdrop-blur-md border border-white/20 text-[10px] font-semibold text-white flex items-center gap-1.5">
+                    <span id="cam-live-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                    <span id="cam-source-label">Browser Cam</span>
+                  </button>
+
+                  <div class="flex items-center gap-1">
+                    <button onclick="toggleMirror()" id="btn-mirror" title="Mirror Feed" class="px-2 py-1 rounded-full bg-[#0B1622]/80 border border-[#FF6A1A]/60 text-[9.5px] font-bold text-[#FF6A1A]">
+                      Mirror
+                    </button>
+                    <button onclick="toggleSkeleton()" id="btn-skeleton" title="Toggle Skeleton" class="px-2 py-1 rounded-full bg-[#0B1622]/80 border border-[#FF6A1A]/60 text-[9.5px] font-bold text-[#FF6A1A]">
+                      Skeleton
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Step Back / Pose Not In Frame Warning Overlay (pose_detected === false) -->
+                <div id="pose-out-of-frame-banner" class="hidden absolute inset-0 bg-[#0B1622]/88 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-20">
+                  <div class="w-10 h-10 rounded-full bg-[#FF6A1A]/20 border border-[#FF6A1A] flex items-center justify-center text-[#FF6A1A] mb-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z"/>
+                    </svg>
+                  </div>
+                  <p class="text-sm font-extrabold text-white">Step back — body not in frame</p>
+                  <p class="text-[11px] text-white/75 mt-1">Ensure head-to-toe visibility 1.8m from camera</p>
+                  <button onclick="setPoseDetected(true)" class="mt-2.5 px-3.5 py-1.5 rounded-full orange-glow-btn text-[11px] font-bold text-white">
+                    Resume Tracking
+                  </button>
+                </div>
+
+                <!-- Camera Permission Fallback Banner -->
+                <div id="cam-permission-fallback" class="hidden absolute inset-0 bg-[#0B1622]/92 backdrop-blur-md flex flex-col items-center justify-center p-4 text-center z-20">
+                  <p class="text-xs font-bold text-white">Camera Access Unavailable</p>
+                  <p class="text-[10px] text-white/70 mt-1">Allow browser camera permission or switch to PC Stream / AI Simulation.</p>
+                  <div class="flex items-center gap-2 mt-2.5">
+                    <button onclick="switchToSimulatedStream()" class="px-3 py-1.5 rounded-full orange-glow-btn text-[10px] font-bold text-white">Use AI Sim Stream</button>
+                    <button onclick="document.getElementById('cam-permission-fallback').classList.add('hidden')" class="px-3 py-1.5 rounded-full glass-btn text-[10px] font-semibold text-white">Dismiss</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Camera Control Strip -->
+              <div class="px-3 py-2 bg-[#0B1622]/90 border-t border-white/10 flex items-center justify-between gap-1.5">
+                <button onclick="togglePoseCamera()" id="btn-start-cam" class="px-3 py-1.5 rounded-full orange-glow-btn text-[11px] font-bold text-white flex items-center gap-1.5">
+                  <span id="cam-btn-icon">▶</span>
+                  <span id="cam-btn-text">Start Camera</span>
+                </button>
+
+                <div class="flex items-center gap-1">
+                  <button onclick="togglePoseOutOfFrameDemo()" title="Simulate Step Back Warning" class="px-2 py-1 rounded-full glass-btn text-[9.5px] font-semibold text-white/75">
+                    Frame Check
+                  </button>
+                  <button onclick="toggleRepAudio()" id="btn-rep-audio" title="Rep & Goal Sound Effects" class="px-2 py-1 rounded-full bg-white/12 border border-[#FF6A1A]/50 text-[9.5px] font-bold text-[#FF6A1A]">
+                    SFX: ON
+                  </button>
+                  <button onclick="toggleVoiceCoach()" id="btn-voice-coach" title="Spoken Form Corrections (3s throttle)" class="px-2 py-1 rounded-full bg-white/12 border border-[#FF6A1A]/50 text-[9.5px] font-bold text-[#FF6A1A]">
+                    Voice: ON
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- CONTAINER C: High-Contrast Glanceable Live Telemetry & HUD Card -->
+            <div class="glass-card-main rounded-[24px] p-3.5">
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <div class="flex items-center gap-1.5">
+                  <span id="pose-stage-pill" class="px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] font-extrabold tracking-wider text-white uppercase">
+                    READY
+                  </span>
+                  <span id="pose-ex-badge" class="text-[10px] font-semibold text-white/70">Squat</span>
+                </div>
+
+                <div id="pose-form-badge" class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-extrabold text-emerald-300 flex items-center gap-1">
+                  <span>●</span>
+                  <span id="pose-form-text">GOOD FORM • 98%</span>
+                </div>
+              </div>
+
+              <!-- Central Big Telemetry Display -->
+              <div class="flex items-center justify-between bg-[#0B1622]/75 border border-white/12 rounded-2xl px-3.5 py-2.5">
+                <!-- Mode 1: Single Integer Rep Counter -->
+                <div id="hud-single-rep" class="flex items-baseline gap-2">
+                  <span id="pose-rep-count" class="text-[40px] font-black text-white leading-none tabular-nums">0</span>
+                  <div>
+                    <p class="text-[11px] font-bold text-[#FF6A1A] uppercase">Reps</p>
+                    <p id="pose-goal-sub" class="text-[10px] text-white/60 tabular-nums">Goal: 15</p>
+                  </div>
+                </div>
+
+                <!-- Mode 2: Left / Right Split Counter (bicep_curl) -->
+                <div id="hud-lr-rep" class="hidden flex items-center gap-4">
+                  <div>
+                    <span id="pose-left-count" class="text-[32px] font-black text-white leading-none tabular-nums">0</span>
+                    <p class="text-[10px] font-bold text-[#FF6A1A] uppercase mt-0.5">Left Arm</p>
+                  </div>
+                  <div class="h-8 w-[1px] bg-white/15"></div>
+                  <div>
+                    <span id="pose-right-count" class="text-[32px] font-black text-white leading-none tabular-nums">0</span>
+                    <p class="text-[10px] font-bold text-[#FF6A1A] uppercase mt-0.5">Right Arm</p>
+                  </div>
+                </div>
+
+                <!-- Mode 3: Isometric Hold Timer & Posture Status (plank) -->
+                <div id="hud-plank-hold" class="hidden flex items-baseline gap-2.5">
+                  <span id="pose-plank-timer" class="text-[34px] font-black text-white leading-none tabular-nums">00:00</span>
+                  <div>
+                    <p id="pose-plank-status" class="text-[11px] font-extrabold text-emerald-300 uppercase">CORRECT</p>
+                    <p class="text-[10px] text-white/60">Hold Time</p>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-1.5">
+                  <button onclick="adjustPoseMetric(-1)" title="Decrement Rep/Sec" class="w-8 h-8 rounded-full glass-btn text-white font-bold text-sm flex items-center justify-center">−</button>
+                  <button onclick="adjustPoseMetric(1)" title="Increment Rep/Sec" class="w-8 h-8 rounded-full glass-btn text-white font-bold text-sm flex items-center justify-center">+</button>
+                </div>
+              </div>
+
+              <!-- Glanceable Active Error Alert Banner -->
+              <div id="pose-live-error-alert" class="hidden mt-2 px-3 py-2 rounded-xl bg-[#FF6A1A]/20 border border-[#FF6A1A] flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-[#FF6A1A] font-black text-sm">⚠</span>
+                  <span id="pose-live-error-msg" class="text-[11px] font-extrabold text-white">Knees caving inward — push knees out</span>
+                </div>
+                <span class="text-[9px] font-bold text-[#FF6A1A] uppercase whitespace-nowrap">.JPG SAVED</span>
+              </div>
+
+              <!-- Scrolling Posture Error Feed + Timestamped Snapshots -->
+              <div class="mt-2">
+                <div class="flex items-center justify-between text-[10px] text-white/60 mb-1">
+                  <span>Posture Error Feed & Snapshots</span>
+                  <span id="pose-error-count" class="font-semibold text-white/80">0 alerts</span>
+                </div>
+                <div id="pose-error-feed" class="max-h-[54px] overflow-y-auto no-scrollbar space-y-1">
+                  <div class="text-[10px] text-white/50 italic px-2 py-1 rounded-lg bg-white/5">
+                    No posture mistakes detected yet. Start camera or tap + to test.
+                  </div>
+                </div>
+              </div>
+
+              <!-- Clean Session Lifecycle: Separate Reset vs Finish & Save Set -->
+              <div class="grid grid-cols-3 gap-2 mt-2.5">
+                <button onclick="resetPoseSession()" title="Discard current set (POST /api/realtime/reset)" class="col-span-1 py-2 rounded-full glass-btn text-[11px] font-semibold text-white/85">
+                  Reset
+                </button>
+                <button onclick="savePoseSession()" title="Persist set (POST /api/stats/record)" class="col-span-2 py-2 rounded-full orange-glow-btn text-[11px] font-bold text-white shadow-lg">
+                  Finish & Save Set ✓
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ======================================================= -->
+          <!-- VIEW 2: VIDEO UPLOAD & ANNOTATED H.264 REVIEW           -->
+          <!-- ======================================================= -->
+          <div id="pose-video-view" class="hidden space-y-2.5">
+            <div class="glass-card-main rounded-[24px] p-3.5">
+              <div class="flex items-center justify-between mb-2">
+                <h3 class="text-[13px] font-bold text-white">Upload Workout Video</h3>
+                <span class="text-[9.5px] text-white/60">POST /api/video/upload</span>
+              </div>
+
+              <label id="video-dropzone" class="flex flex-col items-center justify-center border border-dashed border-white/30 hover:border-[#FF6A1A] rounded-2xl p-3 bg-white/5 cursor-pointer transition-colors text-center">
+                <svg class="w-5 h-5 text-[#FF6A1A] mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                </svg>
+                <span id="video-file-label" class="text-[11px] font-semibold text-white">Drop MP4/MOV or Tap to Browse</span>
+                <span class="text-[9.5px] text-white/55 mt-0.5">Head-to-toe angle • Auto-generates annotated H.264</span>
+                <input id="video-file-input" type="file" accept="video/*" onchange="handleVideoUpload(event)" class="hidden" />
+              </label>
+
+              <div class="mt-2.5">
+                <p class="text-[10px] text-white/60 mb-1.5">1-Click Demo Analysis (POST /api/video/analyze-demo):</p>
+                <div class="grid grid-cols-3 gap-1.5">
+                  <button onclick="runDemoVideoAnalysis('squat')" class="demo-vid-btn py-1.5 px-2 rounded-xl glass-btn text-[10px] font-semibold text-white">Squat Demo</button>
+                  <button onclick="runDemoVideoAnalysis('bicep_curl')" class="demo-vid-btn py-1.5 px-2 rounded-xl glass-btn text-[10px] font-semibold text-white">Curl L/R Demo</button>
+                  <button onclick="runDemoVideoAnalysis('plank')" class="demo-vid-btn py-1.5 px-2 rounded-xl glass-btn text-[10px] font-semibold text-white">Plank Demo</button>
+                </div>
+              </div>
+
+              <div id="video-processing-box" class="hidden mt-2.5 p-2.5 rounded-xl bg-[#0B1622]/85 border border-[#FF6A1A]/50">
+                <div class="flex items-center justify-between text-[10px] font-bold text-white mb-1">
+                  <span id="video-proc-status">Analyzing pose keypoints on CPU...</span>
+                  <span id="video-proc-pct" class="text-[#FF6A1A] tabular-nums">0%</span>
+                </div>
+                <div class="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+                  <div id="video-proc-bar" class="h-full bg-[#FF6A1A] transition-all duration-200" style="width: 0%"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="video-results-container" class="glass-subcard rounded-[24px] p-3.5 space-y-2.5">
+              <div class="grid grid-cols-3 gap-1.5 text-center">
+                <div class="rounded-xl bg-white/5 p-2 border border-white/10">
+                  <p id="vid-res-score" class="text-[16px] font-extrabold text-emerald-300 tabular-nums">88%</p>
+                  <p class="text-[9.5px] text-white/65">Form Score</p>
+                </div>
+                <div class="rounded-xl bg-white/5 p-2 border border-white/10">
+                  <p id="vid-res-reps" class="text-[16px] font-extrabold text-white tabular-nums">12</p>
+                  <p class="text-[9.5px] text-white/65">Valid Reps</p>
+                </div>
+                <div class="rounded-xl bg-white/5 p-2 border border-white/10">
+                  <p id="vid-res-dur" class="text-[16px] font-extrabold text-[#FF6A1A] tabular-nums">00:18</p>
+                  <p class="text-[9.5px] text-white/65">Duration</p>
+                </div>
+              </div>
+
+              <div class="relative rounded-2xl overflow-hidden bg-[#060c13] border border-white/15 aspect-[16/9] flex items-center justify-center">
+                <video id="annotated-video-player" controls playsinline class="w-full h-full object-contain hidden"></video>
+                <div id="annotated-video-placeholder" class="relative w-full h-full flex flex-col items-center justify-center">
+                  <img src="https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?auto=format&fit=crop&w=500&q=80" alt="Annotated Stream" class="w-full h-full object-contain opacity-50"/>
+                  <div class="absolute inset-0 flex flex-col items-center justify-center bg-black/40">
+                    <span class="px-2.5 py-1 rounded-full bg-[#FF6A1A] text-[10px] font-bold text-white shadow">Annotated H.264 Ready</span>
+                    <span id="vid-timestamp-readout" class="text-[10px] font-mono text-white/90 mt-1">Stream: 00:04.2 / 00:18.0</span>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <p class="text-[10px] font-semibold text-white/75 mb-1.5">Error Snapshots (Tap to jump to timestamp):</p>
+                <div id="vid-snapshot-gallery" class="grid grid-cols-2 gap-2">
+                  <button onclick="jumpToVideoTimestamp('00:06.4', 'Knee over toe (104°)')" class="p-2 rounded-xl bg-white/5 hover:bg-[#FF6A1A]/20 border border-[#FF6A1A]/40 text-left transition-colors">
+                    <div class="flex items-center justify-between text-[9.5px] font-bold text-[#FF6A1A]">
+                      <span>00:06.4</span>
+                      <span>err_01.jpg</span>
+                    </div>
+                    <p class="text-[10px] text-white font-semibold mt-0.5 truncate">Knee over toe</p>
+                  </button>
+                  <button onclick="jumpToVideoTimestamp('00:13.8', 'Forward torso lean')" class="p-2 rounded-xl bg-white/5 hover:bg-[#FF6A1A]/20 border border-[#FF6A1A]/40 text-left transition-colors">
+                    <div class="flex items-center justify-between text-[9.5px] font-bold text-[#FF6A1A]">
+                      <span>00:13.8</span>
+                      <span>err_02.jpg</span>
+                    </div>
+                    <p class="text-[10px] text-white font-semibold mt-0.5 truncate">Forward torso lean</p>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Navigation Dock -->
+        <div class="px-4 pb-2.5 pt-1.5 mt-auto">
+          <div class="flex items-center justify-center gap-3">
+            <button onclick="focusPhone(2)" title="Home Dashboard" class="w-11 h-11 rounded-full glass-btn text-white/85 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z"/>
+              </svg>
+            </button>
+            <button onclick="focusPhone(4)" title="Workouts" class="w-11 h-11 rounded-full glass-btn text-white/85 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>
+              </svg>
+            </button>
+            <button onclick="focusPhone(7)" title="Pose AI Trainer" class="w-11 h-11 rounded-full bg-[#FF6A1A] text-white flex items-center justify-center shadow-[0_6px_18px_rgba(255,106,26,0.45)]">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+              </svg>
+            </button>
+            <button onclick="focusPhone(6)" title="Analytics & Goals" class="w-11 h-11 rounded-full glass-btn text-white/85 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+              </svg>
+            </button>
+          </div>
+          <div class="w-28 h-1 bg-white/85 rounded-full mx-auto mt-2"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ========================================================= -->
+  <!-- MODAL 1: ATHLETE BASELINE & WEARABLE SYNC (Screen 02)     -->
+  <!-- ========================================================= -->
+  <div id="profile-modal" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-[334px] rounded-[28px] bg-[#0F2030] border border-white/20 p-5 text-white shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-sm font-bold">Athlete Baseline & Sync</h3>
+        <button onclick="closeProfileModal()" class="text-white/60 hover:text-white text-base">×</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="text-white/70 block mb-1">Primary Goal</label>
+          <select id="goal-select" class="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-white focus:outline-none">
+            <option value="Endurance Peak" class="bg-[#0F2030]">Endurance Peak</option>
+            <option value="Lean Fat Loss" class="bg-[#0F2030]">Lean Fat Loss</option>
+            <option value="Muscle Gain" class="bg-[#0F2030]">Muscle Gain</option>
+            <option value="Mobility & Balance" class="bg-[#0F2030]">Mobility & Balance</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-white/70 block mb-1">Weight (kg)</label>
+            <input id="weight-input" type="number" value="74" class="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-white"/>
+          </div>
+          <div>
+            <label class="text-white/70 block mb-1">Daily Steps</label>
+            <input id="step-goal-input" type="number" value="10000" class="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-white"/>
+          </div>
+        </div>
+        <div class="pt-1 space-y-1.5">
+          <label class="flex items-center justify-between bg-white/5 px-3 py-2 rounded-xl">
+            <span>Apple HealthKit / Google Health</span>
+            <input type="checkbox" checked class="accent-[#FF6A1A]"/>
+          </label>
+          <label class="flex items-center justify-between bg-white/5 px-3 py-2 rounded-xl">
+            <span>Garmin & Strava Live Sync</span>
+            <input type="checkbox" checked class="accent-[#FF6A1A]"/>
+          </label>
+        </div>
+        <button onclick="saveBaseline()" class="w-full py-2.5 rounded-full orange-glow-btn font-bold text-white mt-2">
+          Save & Sync Profile
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL 2: + CUSTOM JSON EXERCISE BUILDER (POST /api/exercises) -->
+  <!-- ========================================================= -->
+  <div id="custom-exercise-modal" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-[334px] rounded-[28px] bg-[#0F2030] border border-white/20 p-5 text-white shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h3 class="text-sm font-bold">Add Custom Pose Exercise</h3>
+          <p class="text-[10px] text-white/60">POST /api/exercises</p>
+        </div>
+        <button onclick="closeCustomExerciseModal()" class="text-white/60 hover:text-white text-base">×</button>
+      </div>
+      <div class="space-y-2.5 text-xs">
+        <div>
+          <label class="text-white/70 block mb-1">Exercise Name</label>
+          <input id="custom-ex-name" type="text" placeholder="e.g. Bulgarian Split Squat" class="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-white placeholder-white/40 focus:outline-none"/>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-white/70 block mb-1">Category</label>
+            <select id="custom-ex-cat" class="w-full rounded-xl bg-white/10 border border-white/15 px-2.5 py-2 text-white">
+              <option value="Strength" class="bg-[#0F2030]">Strength</option>
+              <option value="Core" class="bg-[#0F2030]">Core</option>
+              <option value="Mobility" class="bg-[#0F2030]">Mobility</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-white/70 block mb-1">Tracking Mode</label>
+            <select id="custom-ex-mode" class="w-full rounded-xl bg-white/10 border border-white/15 px-2.5 py-2 text-white">
+              <option value="Rep Counter" class="bg-[#0F2030]">Rep Counter</option>
+              <option value="Form Coach" class="bg-[#0F2030]">Form Coach</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-white/70 block mb-1">Target Down Angle (°)</label>
+            <input id="custom-ex-down" type="number" value="85" class="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-white"/>
+          </div>
+          <div>
+            <label class="text-white/70 block mb-1">Daily Rep Goal</label>
+            <input id="custom-ex-goal" type="number" value="20" class="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-white"/>
+          </div>
+        </div>
+        <button onclick="saveCustomExercise()" class="w-full py-2.5 rounded-full orange-glow-btn font-bold text-white mt-2">
+          Create Exercise
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL 3: EDITABLE DAILY & WEEKLY GOALS (POST /api/stats/goal) -->
+  <!-- ========================================================= -->
+  <div id="goals-modal" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-[334px] rounded-[28px] bg-[#0F2030] border border-white/20 p-5 text-white shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h3 class="text-sm font-bold">Daily & Weekly Pose Goals</h3>
+          <p class="text-[10px] text-white/60">POST /api/stats/goal & /weekly-goal</p>
+        </div>
+        <button onclick="closeGoalsModal()" class="text-white/60 hover:text-white text-base">×</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="text-white/70 block mb-1">Exercise</label>
+          <select id="goal-ex-select" onchange="loadSelectedExerciseGoal()" class="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-white"></select>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-white/70 block mb-1">Daily Target (Reps/Sec)</label>
+            <input id="goal-daily-val" type="number" value="15" class="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-white"/>
+          </div>
+          <div>
+            <label class="text-white/70 block mb-1">Weekly Active Days</label>
+            <input id="goal-weekly-days" type="number" min="1" max="7" value="5" class="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-white"/>
+          </div>
+        </div>
+        <button onclick="savePoseGoals()" class="w-full py-2.5 rounded-full orange-glow-btn font-bold text-white mt-2">
+          Update Goals
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast-banner" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 translate-y-3">
+    <div class="px-4 py-2.5 rounded-full bg-[#0B1622]/95 text-white text-xs font-medium shadow-xl border border-white/15 flex items-center gap-2 backdrop-blur-md">
+      <span class="w-2 h-2 rounded-full bg-[#FF6A1A]"></span>
+      <span id="toast-text">Notification</span>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // 0. BACKEND API CONFIGURATION & GRACEFUL FALLBACK
+    // =========================================================
+    const API_BASE = window.AXION_API_BASE || 'http://localhost:8000';
+
+    async function apiRequest(path, options = {}) {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 1400);
+        const res = await fetch(`${API_BASE}${path}`, {
+          ...options,
+          signal: controller.signal,
+          headers: {
+            ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+            ...(options.headers || {})
+          }
+        });
+        clearTimeout(timeout);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        document.getElementById('backend-status-badge').textContent = 'API Live';
+        document.getElementById('backend-status-badge').className = 'text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300';
+        return await res.json();
+      } catch (err) {
+        return null;
+      }
+    }
+
+    // =========================================================
+    // 1. SINGLE-SCREEN NAVIGATION & CLEAN HARDWARE CLEANUP
+    // =========================================================
+    function focusPhone(num) {
+      if (num !== 7 && poseCameraActive) {
+        stopPoseCamera(true);
+      }
+
+      for (let i = 1; i <= 7; i++) {
+        const frame = document.getElementById(`phone-${i}`);
+        const pill = document.getElementById(`pill-${i}`);
+        if (!frame || !pill) continue;
+        if (i === num) {
+          frame.classList.add('active-highlight');
+          pill.className = 'px-3 py-1.5 rounded-full text-xs font-semibold transition-all bg-[#0B1622] text-white shadow-sm';
+        } else {
+          frame.classList.remove('active-highlight');
+          pill.className = 'px-3 py-1.5 rounded-full text-xs font-semibold transition-all text-slate-600 hover:text-slate-900';
+        }
+      }
+    }
+
+    function showToast(msg) {
+      const banner = document.getElementById('toast-banner');
+      const text = document.getElementById('toast-text');
+      text.textContent = msg;
+      banner.classList.remove('opacity-0', 'translate-y-3');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        banner.classList.add('opacity-0', 'translate-y-3');
+      }, 2500);
+    }
+
+    // =========================================================
+    // 2. SCREEN 01: AI COACH
+    // =========================================================
+    let currentCoachMode = 'Power';
+    const modeTips = {
+      Power: [
+        "Hold 176 spm cadence during threshold intervals to lock 160 BPM efficiently.",
+        "Keep knees tracking over second toe on squats—drive heels through the floor."
+      ],
+      Mindset: [
+        "Use rhythmic 3-2 nasal breathing to stay relaxed through kilometer 8.",
+        "Lock your gaze 2 meters ahead during plank holds to keep neck neutral."
+      ],
+      Balance: [
+        "Pair today's 40-min Fit Flow with 8 minutes of hip-flexor mobility.",
+        "Your 80 Activity Score shows ideal balance between strain and recovery."
+      ]
+    };
+
+    function selectCoachMode(mode, el) {
+      currentCoachMode = mode;
+      document.querySelectorAll('.coach-chip').forEach(btn => {
+        btn.className = 'coach-chip flex items-center justify-center gap-1.5 py-2 px-2 rounded-full bg-white/5 border border-white/12 text-[11px] font-medium text-white/80 hover:bg-white/12 transition-all';
+        const svg = btn.querySelector('svg');
+        if (svg) svg.classList.remove('text-[#FF6A1A]');
+      });
+      el.className = 'coach-chip active flex items-center justify-center gap-1.5 py-2 px-2 rounded-full bg-white/18 border border-white/30 text-[11px] font-medium text-white shadow-sm transition-all';
+      const activeSvg = el.querySelector('svg');
+      if (activeSvg) activeSvg.classList.add('text-[#FF6A1A]');
+      showToast(`Axion 2.5 • ${mode} mode`);
+    }
+
+    function handleCoachSubmit(e) {
+      if (e) e.preventDefault();
+      const input = document.getElementById('axion-input');
+      const query = input.value.trim();
+      const replyBox = document.getElementById('axion-reply-box');
+      const replyTag = document.getElementById('axion-mode-tag');
+      const replyText = document.getElementById('axion-reply-text');
+      const tips = modeTips[currentCoachMode];
+      const selectedTip = tips[Math.floor(Math.random() * tips.length)];
+
+      replyTag.textContent = `Axion 2.5 • ${currentCoachMode}`;
+      replyText.textContent = query ? `For "${query}": ${selectedTip}` : selectedTip;
+      replyBox.classList.remove('hidden');
+      input.value = '';
+    }
+
+    function insertSamplePrompt() {
+      const input = document.getElementById('axion-input');
+      input.value = 'How do I fix knee cave on deep squats?';
+      input.focus();
+    }
+
+    function simulateVoiceInput() {
+      const input = document.getElementById('axion-input');
+      input.value = 'Analyze my 10.58 km morning pace';
+      handleCoachSubmit();
+    }
+
+    function triggerQuickTip() {
+      handleCoachSubmit();
+    }
+
+    // =========================================================
+    // 3. SCREEN 02: ACTIVITY, TRAINING PLAN & EXERCISE PROCESS
+    // =========================================================
+    let steps = 8792;
+    let fitMins = 40;
+    let score = 80;
+
+    function incrementSteps() {
+      steps += 250;
+      document.getElementById('step-count').textContent = steps;
+      if (score < 99) {
+        score += 1;
+        document.getElementById('activity-score-val').textContent = score;
+      }
+      showToast(`+250 steps logged (${steps})`);
+    }
+
+    function incrementFitFlow() {
+      fitMins = fitMins >= 60 ? 40 : fitMins + 5;
+      document.getElementById('fit-flow-mins').textContent = fitMins;
+      showToast(`Fit Flow: ${fitMins} / 60 Min`);
+    }
+
+    const processSessions = [
+      'Lower Body Exercises',
+      'Upper Body Power Circuit',
+      'Core & Stability Session',
+      'Endurance Tempo Conditioning'
+    ];
+    let processIdx = 0;
+
+    function selectPlanDay(btn, sessionTitle) {
+      document.querySelectorAll('.plan-day-btn').forEach(b => {
+        b.className = 'plan-day-btn py-1.5 rounded-2xl bg-white/5 border border-white/10 text-white/75 transition-all';
+      });
+      btn.className = 'plan-day-btn active py-1.5 rounded-2xl bg-[#FF6A1A] border border-white/40 text-white shadow-[0_4px_14px_rgba(255,106,26,0.45)] transition-all';
+      document.getElementById('exercise-process-title').textContent = sessionTitle;
+      showToast(`Selected: ${sessionTitle}`);
+    }
+
+    function cycleExerciseProcess() {
+      processIdx = (processIdx + 1) % processSessions.length;
+      document.getElementById('exercise-process-title').textContent = processSessions[processIdx];
+    }
+
+    function openProfileModal() {
+      document.getElementById('profile-modal').classList.remove('hidden');
+    }
+
+    function closeProfileModal() {
+      document.getElementById('profile-modal').classList.add('hidden');
+    }
+
+    function saveBaseline() {
+      const goal = document.getElementById('goal-select').value;
+      document.getElementById('user-goal-subtitle').textContent = `Goal: ${goal}`;
+      closeProfileModal();
+      showToast(`Synced: ${goal}`);
+    }
+
+    // =========================================================
+    // 4. SCREEN 03: LIVE RUN TIMER
+    // =========================================================
+    let runSeconds = 45 * 60 + 25;
+    let runDist = 1.25;
+    let runKcal = 638;
+    let isRunning = false;
+    let timerInterval = null;
+
+    function formatMMSS(totalSec) {
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function toggleRunTimer() {
+      isRunning = !isRunning;
+      const playIcon = document.getElementById('play-icon');
+      const pauseIcon = document.getElementById('pause-icon');
+      const btn = document.getElementById('run-toggle-btn');
+
+      if (isRunning) {
+        playIcon.classList.add('hidden');
+        pauseIcon.classList.remove('hidden');
+        btn.classList.add('border-[#FF6A1A]', 'shadow-[0_0_24px_rgba(255,106,26,0.4)]');
+        showToast('Live Running Mode active');
+
+        timerInterval = setInterval(() => {
+          runSeconds += 1;
+          document.getElementById('run-timer').textContent = formatMMSS(runSeconds);
+          if (runSeconds % 3 === 0) {
+            runDist = +(runDist + 0.01).toFixed(2);
+            document.getElementById('run-distance').textContent = runDist.toFixed(2);
+          }
+          if (runSeconds % 4 === 0) {
+            runKcal += 1;
+            document.getElementById('run-kcal').textContent = runKcal;
+          }
+          document.getElementById('run-bpm').textContent = 120 + (runSeconds % 3);
+        }, 1000);
+      } else {
+        playIcon.classList.remove('hidden');
+        pauseIcon.classList.add('hidden');
+        btn.classList.remove('border-[#FF6A1A]', 'shadow-[0_0_24px_rgba(255,106,26,0.4)]');
+        clearInterval(timerInterval);
+        showToast('Paused at ' + formatMMSS(runSeconds));
+      }
+    }
+
+    // =========================================================
+    // 5. SCREEN 04: WORKOUTS ROUTINE FILTER & LAUNCHER
+    // =========================================================
+    function launchPoseExercise(exId) {
+      focusPhone(7);
+      selectPoseExercise(exId);
+    }
+
+    function filterRoutineTag(tag, btn) {
+      document.querySelectorAll('.wk-tag-btn').forEach(b => {
+        b.className = 'wk-tag-btn px-3 py-1 rounded-full glass-btn text-white/80 text-[10px] font-semibold';
+      });
+      btn.className = 'wk-tag-btn px-3 py-1 rounded-full bg-[#FF6A1A] text-white text-[10px] font-bold';
+      document.querySelectorAll('.routine-row').forEach(row => {
+        row.style.display = (tag === 'All' || row.dataset.rtag === tag || row.dataset.rtag === 'All') ? 'flex' : 'none';
+      });
+    }
+
+    // =========================================================
+    // 6. SCREEN 05: DIET PLAN & MEAL TRACKER
+    // =========================================================
+    let loggedKcal = 0;
+
+    function toggleMealLog(card, kcal, mealName) {
+      const isLogged = card.dataset.logged === 'true';
+      const checkEl = card.querySelector('.meal-check');
+      if (!isLogged) {
+        card.dataset.logged = 'true';
+        card.classList.add('border-[#FF6A1A]', 'bg-[#FF6A1A]/15');
+        checkEl.textContent = '✓';
+        loggedKcal += kcal;
+        showToast(`Logged ${mealName} (+${kcal} kcal)`);
+      } else {
+        card.dataset.logged = 'false';
+        card.classList.remove('border-[#FF6A1A]', 'bg-[#FF6A1A]/15');
+        checkEl.textContent = '→';
+        loggedKcal = Math.max(0, loggedKcal - kcal);
+        showToast(`Removed ${mealName}`);
+      }
+      updateDietProgress();
+    }
+
+    function updateDietProgress() {
+      const pct = Math.min(100, Math.round((loggedKcal / 1850) * 100));
+      document.getElementById('diet-progress-label').textContent = `${loggedKcal.toLocaleString()} / 1,850 kcal`;
+      document.getElementById('diet-progress-bar').style.width = `${pct}%`;
+    }
+
+    function resetMeals() {
+      loggedKcal = 0;
+      document.querySelectorAll('.meal-card').forEach(card => {
+        card.dataset.logged = 'false';
+        card.classList.remove('border-[#FF6A1A]', 'bg-[#FF6A1A]/15');
+        const checkEl = card.querySelector('.meal-check');
+        if (checkEl) checkEl.textContent = '→';
+      });
+      updateDietProgress();
+      showToast('Meal log reset');
+    }
+
+    function selectDietTab(btn, label) {
+      document.querySelectorAll('.diet-tab-btn').forEach(b => {
+        b.className = 'diet-tab-btn py-1.5 rounded-full glass-btn text-white/80 text-[11px] font-semibold';
+      });
+      btn.className = 'diet-tab-btn py-1.5 rounded-full bg-[#FF6A1A] text-white text-[11px] font-bold';
+      showToast(`Diet View: ${label}`);
+    }
+
+    // =========================================================
+    // 7. SCREEN 06: SHARE SUMMARY
+    // =========================================================
+    function shareSummaryCard() {
+      const summary = `Axion 2.5 • Morning Run: 10.58 km in 45:25 | Pace: 4:18 /km | 638 Kcal`;
+      if (navigator.clipboard) navigator.clipboard.writeText(summary);
+      showToast('Workout card copied to clipboard');
+    }
+
+    // =========================================================
+    // 8. SCREEN 07: POSE AI TRAINER & VIDEO REVIEW ENGINE
+    // =========================================================
+    const poseExerciseCatalog = [
+      { id: 'squat', name: 'Squat', category: 'Strength', mode: 'Form Coach', goal: 15, errors: ['Feet too wide', 'Knees caving inward', 'Forward lean'] },
+      { id: 'bicep_curl', name: 'Bicep Curl', category: 'Strength', mode: 'Form Coach', goal: 12, errors: ['Loose upper arm', 'Torso swing / lean back'] },
+      { id: 'lunge', name: 'Lunge', category: 'Strength', mode: 'Form Coach', goal: 16, errors: ['Knee over toe', 'Asymmetric hip drop'] },
+      { id: 'plank', name: 'Plank', category: 'Core', mode: 'Form Coach', goal: 45, errors: ['LOW BACK', 'HIGH BACK'] },
+      { id: 'pushup', name: 'Pushup', category: 'Strength', mode: 'Rep Counter', goal: 20, errors: ['Low hip sag', 'Flared elbows'] },
+      { id: 'situp', name: 'Situp', category: 'Core', mode: 'Rep Counter', goal: 25, errors: ['Neck pull strain'] },
+      { id: 'lateral_raise', name: 'Lateral Raise', category: 'Strength', mode: 'Rep Counter', goal: 15, errors: ['Shrugged traps'] },
+      { id: 'overhead_press', name: 'Overhead Press', category: 'Strength', mode: 'Rep Counter', goal: 12, errors: ['Lower back arch'] },
+      { id: 'leg_raise', name: 'Leg Raise', category: 'Core', mode: 'Rep Counter', goal: 15, errors: ['Lower back lift'] },
+      { id: 'knee_raise', name: 'Knee Raise', category: 'Core', mode: 'Rep Counter', goal: 20, errors: ['Momentum swing'] },
+      { id: 'knee_press', name: 'Knee Press', category: 'Mobility', mode: 'Rep Counter', goal: 15, errors: ['Incomplete lockout'] },
+      { id: 'crunch', name: 'Crunch', category: 'Core', mode: 'Rep Counter', goal: 25, errors: ['Chin tuck strain'] },
+      { id: 'pullup', name: 'Pullup', category: 'Strength', mode: 'Rep Counter', goal: 10, errors: ['Half range of motion'] }
+    ];
+
+    let activePoseCat = 'All';
+    let selectedPoseEx = poseExerciseCatalog[0];
+    let poseCameraActive = false;
+    let poseCameraSource = 'browser';
+    let webcamStream = null;
+    let poseSimInterval = null;
+    let poseMirror = true;
+    let poseSkeletonVisible = true;
+    let repAudioEnabled = true;
+    let voiceCoachEnabled = true;
+    let lastVoiceSpeakTime = 0;
+
+    let totalReps = 0;
+    let leftCounter = 0;
+    let rightCounter = 0;
+    let plankSeconds = 0;
+    let plankStatus = 'CORRECT';
+    let poseStage = 'READY';
+    let formScore = 98;
+    let poseErrorsLog = [];
+    let weeklyActiveDays = 4;
+    let weeklyGoalDays = 5;
+    let todayTotalReps = 42;
+    let videoAnalyzing = false;
+
+    function playPoseCue(type) {
+      if (!repAudioEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        if (type === 'count') {
+          osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+          gain.gain.setValueAtTime(0.12, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.14);
+        } else if (type === 'milestone') {
+          osc.frequency.setValueAtTime(659.25, ctx.currentTime);
+          osc.frequency.setValueAtTime(880, ctx.currentTime + 0.1);
+          gain.gain.setValueAtTime(0.15, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.28);
+        } else if (type === 'succeed') {
+          osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+          osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.1);
+          osc.frequency.setValueAtTime(1046.5, ctx.currentTime + 0.2);
+          gain.gain.setValueAtTime(0.18, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.42);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.42);
+        }
+      } catch (e) {}
+    }
+
+    function speakCorrection(msg) {
+      if (!voiceCoachEnabled || !('speechSynthesis' in window)) return;
+      const now = Date.now();
+      if (now - lastVoiceSpeakTime < 3000) return;
+      lastVoiceSpeakTime = now;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(msg);
+        utter.rate = 1.05;
+        window.speechSynthesis.speak(utter);
+      } catch (e) {}
+    }
+
+    function renderPoseExercises() {
+      const container = document.getElementById('pose-exercise-chips');
+      const filtered = poseExerciseCatalog.filter(ex => activePoseCat === 'All' || ex.category === activePoseCat);
+      container.innerHTML = filtered.map(ex => {
+        const isSelected = ex.id === selectedPoseEx.id;
+        const badgeColor = ex.mode === 'Form Coach'
+          ? 'bg-[#FF6A1A]/25 text-[#FF6A1A]'
+          : 'bg-sky-400/20 text-sky-300';
+        return `
+          <button onclick="selectPoseExercise('${ex.id}')" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl border text-left whitespace-nowrap transition-all ${
+            isSelected
+              ? 'bg-white/18 border-[#FF6A1A] text-white shadow-sm'
+              : 'glass-subcard border-white/12 text-white/80 hover:bg-white/15'
+          }">
+            <span class="text-[11px] font-bold">${ex.name}</span>
+            <span class="px-1.5 py-0.5 rounded-full text-[8.5px] font-extrabold ${badgeColor}">${ex.mode}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function filterPoseCategory(cat, btn) {
+      activePoseCat = cat;
+      document.querySelectorAll('.pose-cat-pill').forEach(p => {
+        p.className = 'pose-cat-pill px-2.5 py-1 rounded-full glass-btn text-white/80 text-[10px] font-medium';
+      });
+      btn.className = 'pose-cat-pill px-2.5 py-1 rounded-full bg-white text-[#0B1622] text-[10px] font-bold';
+      renderPoseExercises();
+    }
+
+    function selectPoseExercise(exId) {
+      const found = poseExerciseCatalog.find(e => e.id === exId);
+      if (!found) return;
+      selectedPoseEx = found;
+      renderPoseExercises();
+      resetPoseSession(true);
+      updatePoseHUD();
+      showToast(`Selected: ${found.name} (${found.mode})`);
+    }
+
+    function switchPoseTab(tab) {
+      const liveView = document.getElementById('pose-live-view');
+      const videoView = document.getElementById('pose-video-view');
+      const tabLive = document.getElementById('pose-tab-live');
+      const tabVideo = document.getElementById('pose-tab-video');
+
+      if (tab === 'live') {
+        liveView.classList.remove('hidden');
+        videoView.classList.add('hidden');
+        tabLive.className = 'px-3 py-1 rounded-full text-[11px] font-bold bg-[#FF6A1A] text-white transition-all';
+        tabVideo.className = 'px-3 py-1 rounded-full text-[11px] font-semibold text-white/75 hover:text-white transition-all';
+      } else {
+        if (poseCameraActive) stopPoseCamera(true);
+        liveView.classList.add('hidden');
+        videoView.classList.remove('hidden');
+        tabVideo.className = 'px-3 py-1 rounded-full text-[11px] font-bold bg-[#FF6A1A] text-white transition-all';
+        tabLive.className = 'px-3 py-1 rounded-full text-[11px] font-semibold text-white/75 hover:text-white transition-all';
+      }
+    }
+
+    function updatePoseHUD() {
+      document.getElementById('pose-ex-badge').textContent = selectedPoseEx.name;
+      document.getElementById('pose-stage-pill').textContent = poseStage;
+
+      const singleBox = document.getElementById('hud-single-rep');
+      const lrBox = document.getElementById('hud-lr-rep');
+      const plankBox = document.getElementById('hud-plank-hold');
+
+      singleBox.classList.add('hidden');
+      lrBox.classList.add('hidden');
+      plankBox.classList.add('hidden');
+
+      if (selectedPoseEx.id === 'bicep_curl') {
+        lrBox.classList.remove('hidden');
+        document.getElementById('pose-left-count').textContent = leftCounter;
+        document.getElementById('pose-right-count').textContent = rightCounter;
+      } else if (selectedPoseEx.id === 'plank') {
+        plankBox.classList.remove('hidden');
+        document.getElementById('pose-plank-timer').textContent = formatMMSS(plankSeconds);
+        const stEl = document.getElementById('pose-plank-status');
+        stEl.textContent = plankStatus;
+        stEl.className = plankStatus === 'CORRECT'
+          ? 'text-[11px] font-extrabold text-emerald-300 uppercase'
+          : 'text-[11px] font-extrabold text-[#FF6A1A] uppercase';
+      } else {
+        singleBox.classList.remove('hidden');
+        document.getElementById('pose-rep-count').textContent = totalReps;
+        document.getElementById('pose-goal-sub').textContent = `Goal: ${selectedPoseEx.goal}`;
+      }
+
+      const formBadge = document.getElementById('pose-form-badge');
+      const formText = document.getElementById('pose-form-text');
+      const bones = document.getElementById('skeleton-bones');
+      if (formScore >= 85) {
+        formBadge.className = 'px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-extrabold text-emerald-300 flex items-center gap-1';
+        formText.textContent = `GOOD FORM • ${formScore}%`;
+        bones.setAttribute('stroke', '#22c55e');
+      } else {
+        formBadge.className = 'px-2.5 py-0.5 rounded-full bg-[#FF6A1A]/25 border border-[#FF6A1A] text-[10px] font-extrabold text-[#FF6A1A] flex items-center gap-1';
+        formText.textContent = `FIX POSTURE • ${formScore}%`;
+        bones.setAttribute('stroke', '#FF6A1A');
+      }
+    }
+
+    function animateSkeletonCycle(phase) {
+      const lKnee = document.getElementById('jt-l-knee');
+      const rKnee = document.getElementById('jt-r-knee');
+      const lLeg = document.getElementById('sk-l-leg');
+      const rLeg = document.getElementById('sk-r-leg');
+      const spine = document.getElementById('sk-spine');
+      const hips = document.getElementById('sk-hips');
+      const angleText = document.getElementById('skeleton-angle-text');
+
+      if (phase === 'DOWN') {
+        spine.setAttribute('y2', '142');
+        hips.setAttribute('y1', '142');
+        hips.setAttribute('y2', '142');
+        lLeg.setAttribute('points', '142,142 118,176 134,216');
+        rLeg.setAttribute('points', '178,142 202,176 186,216');
+        lKnee.setAttribute('cx', '118');
+        lKnee.setAttribute('cy', '176');
+        rKnee.setAttribute('cx', '202');
+        rKnee.setAttribute('cy', '176');
+        angleText.textContent = '86°';
+      } else {
+        spine.setAttribute('y2', '126');
+        hips.setAttribute('y1', '126');
+        hips.setAttribute('y2', '126');
+        lLeg.setAttribute('points', '142,126 130,172 134,216');
+        rLeg.setAttribute('points', '178,126 190,172 186,216');
+        lKnee.setAttribute('cx', '130');
+        lKnee.setAttribute('cy', '172');
+        rKnee.setAttribute('cx', '190');
+        rKnee.setAttribute('cy', '172');
+        angleText.textContent = '172°';
+      }
+    }
+
+    function recordPostureError(errMsg) {
+      const now = new Date();
+      const ts = `${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+      const jpgName = `snap_${selectedPoseEx.id}_${poseErrorsLog.length + 1}.jpg`;
+      poseErrorsLog.unshift({ msg: errMsg, ts, jpg: jpgName });
+
+      formScore = Math.max(68, formScore - 6);
+      document.getElementById('pose-live-error-msg').textContent = errMsg;
+      document.getElementById('pose-live-error-alert').classList.remove('hidden');
+      document.getElementById('pose-error-count').textContent = `${poseErrorsLog.length} alert${poseErrorsLog.length > 1 ? 's' : ''}`;
+
+      const feed = document.getElementById('pose-error-feed');
+      feed.innerHTML = poseErrorsLog.map(item => `
+        <div onclick="showToast('Viewing snapshot ${item.jpg} @ ${item.ts}')" class="flex items-center justify-between px-2.5 py-1 rounded-lg bg-[#FF6A1A]/15 border border-[#FF6A1A]/40 cursor-pointer text-[10px]">
+          <span class="font-bold text-white truncate">⚠ ${item.msg}</span>
+          <span class="text-[#FF6A1A] font-mono ml-2 whitespace-nowrap">${item.ts} • ${item.jpg}</span>
+        </div>
+      `).join('');
+
+      speakCorrection(errMsg);
+    }
+
+    async function togglePoseCamera() {
+      if (poseCameraActive) {
+        stopPoseCamera(false);
+      } else {
+        await startPoseCamera();
+      }
+    }
+
+    async function startPoseCamera() {
+      const videoEl = document.getElementById('pose-webcam-video');
+      const simStage = document.getElementById('pose-sim-stage');
+
+      if (poseCameraSource === 'browser') {
+        try {
+          if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+            webcamStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+            videoEl.srcObject = webcamStream;
+            videoEl.classList.remove('hidden');
+            simStage.classList.add('hidden');
+          } else {
+            throw new Error('No getUserMedia');
+          }
+        } catch (err) {
+          document.getElementById('cam-permission-fallback').classList.remove('hidden');
+          return;
+        }
+      } else {
+        apiRequest('/api/realtime/local-camera');
+        videoEl.classList.add('hidden');
+        simStage.classList.remove('hidden');
+      }
+
+      poseCameraActive = true;
+      document.getElementById('cam-btn-icon').textContent = '■';
+      document.getElementById('cam-btn-text').textContent = 'Stop Camera';
+      document.getElementById('cam-live-dot').className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+      showToast('AI Pose Tracking Active');
+
+      let tick = 0;
+      poseSimInterval = setInterval(() => {
+        tick += 1;
+        if (tick % 4 === 0) {
+          apiRequest('/api/realtime/frame', {
+            method: 'POST',
+            body: JSON.stringify({ exercise: selectedPoseEx.id, timestamp: Date.now() })
+          });
+        }
+
+        if (selectedPoseEx.id === 'plank') {
+          poseStage = 'HOLD';
+          plankSeconds += 1;
+          if (tick % 9 === 0) {
+            plankStatus = 'LOW BACK';
+            recordPostureError('LOW BACK — Engage core & lift hips');
+          } else {
+            plankStatus = 'CORRECT';
+            document.getElementById('pose-live-error-alert').classList.add('hidden');
+          }
+          updatePoseHUD();
+          return;
+        }
+
+        if (tick % 2 === 1) {
+          poseStage = 'DOWN';
+          animateSkeletonCycle('DOWN');
+        } else {
+          poseStage = 'UP';
+          animateSkeletonCycle('UP');
+          if (selectedPoseEx.id === 'bicep_curl') {
+            if ((tick / 2) % 2 === 1) leftCounter += 1;
+            else rightCounter += 1;
+            totalReps = leftCounter + rightCounter;
+          } else {
+            totalReps += 1;
+          }
+
+          if (totalReps === selectedPoseEx.goal) {
+            playPoseCue('succeed');
+            showToast(`Daily goal hit: ${totalReps} reps!`);
+          } else if (totalReps % 5 === 0) {
+            playPoseCue('milestone');
+          } else {
+            playPoseCue('count');
+          }
+
+          if (totalReps % 4 === 0 && selectedPoseEx.errors.length > 0) {
+            const err = selectedPoseEx.errors[Math.floor(Math.random() * selectedPoseEx.errors.length)];
+            recordPostureError(err);
+          } else {
+            document.getElementById('pose-live-error-alert').classList.add('hidden');
+            formScore = Math.min(99, formScore + 1);
+          }
+        }
+        updatePoseHUD();
+      }, 1100);
+    }
+
+    function stopPoseCamera(silent) {
+      poseCameraActive = false;
+      clearInterval(poseSimInterval);
+      if (webcamStream) {
+        webcamStream.getTracks().forEach(t => t.stop());
+        webcamStream = null;
+      }
+      const videoEl = document.getElementById('pose-webcam-video');
+      videoEl.srcObject = null;
+      videoEl.classList.add('hidden');
+      document.getElementById('pose-sim-stage').classList.remove('hidden');
+
+      if (poseCameraSource === 'pc_stream') {
+        apiRequest('/api/realtime/stop-local-camera', { method: 'POST' });
+      }
+
+      document.getElementById('cam-btn-icon').textContent = '▶';
+      document.getElementById('cam-btn-text').textContent = 'Start Camera';
+      document.getElementById('cam-live-dot').className = 'w-2 h-2 rounded-full bg-slate-400';
+      poseStage = 'READY';
+      animateSkeletonCycle('UP');
+      updatePoseHUD();
+      if (!silent) showToast('Camera stopped & hardware released');
+    }
+
+    function switchToSimulatedStream() {
+      document.getElementById('cam-permission-fallback').classList.add('hidden');
+      poseCameraSource = 'pc_stream';
+      document.getElementById('cam-source-label').textContent = 'PC Stream';
+      startPoseCamera();
+    }
+
+    function toggleCameraSource() {
+      if (poseCameraActive) stopPoseCamera(true);
+      poseCameraSource = poseCameraSource === 'browser' ? 'pc_stream' : 'browser';
+      document.getElementById('cam-source-label').textContent = poseCameraSource === 'browser' ? 'Browser Cam' : 'PC Stream';
+      showToast(`Camera Source: ${poseCameraSource === 'browser' ? 'Browser Webcam' : 'PC Stream'}`);
+    }
+
+    function toggleMirror() {
+      poseMirror = !poseMirror;
+      const scale = poseMirror ? 'scaleX(-1)' : 'scaleX(1)';
+      document.getElementById('pose-webcam-video').style.transform = scale;
+      document.getElementById('pose-sim-stage').style.transform = scale;
+      const btn = document.getElementById('btn-mirror');
+      btn.className = poseMirror
+        ? 'px-2 py-1 rounded-full bg-[#0B1622]/80 border border-[#FF6A1A]/60 text-[9.5px] font-bold text-[#FF6A1A]'
+        : 'px-2 py-1 rounded-full bg-[#0B1622]/80 border border-white/20 text-[9.5px] font-semibold text-white/60';
+    }
+
+    function toggleSkeleton() {
+      poseSkeletonVisible = !poseSkeletonVisible;
+      document.getElementById('pose-skeleton-svg').classList.toggle('hidden', !poseSkeletonVisible);
+      const btn = document.getElementById('btn-skeleton');
+      btn.className = poseSkeletonVisible
+        ? 'px-2 py-1 rounded-full bg-[#0B1622]/80 border border-[#FF6A1A]/60 text-[9.5px] font-bold text-[#FF6A1A]'
+        : 'px-2 py-1 rounded-full bg-[#0B1622]/80 border border-white/20 text-[9.5px] font-semibold text-white/60';
+    }
+
+    function toggleRepAudio() {
+      repAudioEnabled = !repAudioEnabled;
+      const btn = document.getElementById('btn-rep-audio');
+      btn.textContent = repAudioEnabled ? 'SFX: ON' : 'SFX: OFF';
+      btn.className = repAudioEnabled
+        ? 'px-2 py-1 rounded-full bg-white/12 border border-[#FF6A1A]/50 text-[9.5px] font-bold text-[#FF6A1A]'
+        : 'px-2 py-1 rounded-full glass-btn text-[9.5px] font-semibold text-white/60';
+    }
+
+    function toggleVoiceCoach() {
+      voiceCoachEnabled = !voiceCoachEnabled;
+      const btn = document.getElementById('btn-voice-coach');
+      btn.textContent = voiceCoachEnabled ? 'Voice: ON' : 'Voice: OFF';
+      btn.className = voiceCoachEnabled
+        ? 'px-2 py-1 rounded-full bg-white/12 border border-[#FF6A1A]/50 text-[9.5px] font-bold text-[#FF6A1A]'
+        : 'px-2 py-1 rounded-full glass-btn text-[9.5px] font-semibold text-white/60';
+    }
+
+    function setPoseDetected(detected) {
+      document.getElementById('pose-out-of-frame-banner').classList.toggle('hidden', detected);
+    }
+
+    function togglePoseOutOfFrameDemo() {
+      const banner = document.getElementById('pose-out-of-frame-banner');
+      const isHidden = banner.classList.contains('hidden');
+      setPoseDetected(!isHidden);
+    }
+
+    function adjustPoseMetric(delta) {
+      if (selectedPoseEx.id === 'plank') {
+        plankSeconds = Math.max(0, plankSeconds + delta * 5);
+      } else if (selectedPoseEx.id === 'bicep_curl') {
+        if (delta > 0) {
+          if (leftCounter <= rightCounter) leftCounter += 1;
+          else rightCounter += 1;
+          playPoseCue('count');
+        } else {
+          if (rightCounter > 0) rightCounter -= 1;
+          else if (leftCounter > 0) leftCounter -= 1;
+        }
+        totalReps = leftCounter + rightCounter;
+      } else {
+        totalReps = Math.max(0, totalReps + delta);
+        if (delta > 0) playPoseCue('count');
+      }
+      updatePoseHUD();
+    }
+
+    function resetPoseSession(silent = false) {
+      totalReps = 0;
+      leftCounter = 0;
+      rightCounter = 0;
+      plankSeconds = 0;
+      plankStatus = 'CORRECT';
+      poseStage = 'READY';
+      formScore = 98;
+      poseErrorsLog = [];
+
+      document.getElementById('pose-live-error-alert').classList.add('hidden');
+      document.getElementById('pose-error-count').textContent = '0 alerts';
+      document.getElementById('pose-error-feed').innerHTML = `
+        <div class="text-[10px] text-white/50 italic px-2 py-1 rounded-lg bg-white/5">
+          Set discarded. Ready for clean tracking.
+        </div>
+      `;
+
+      apiRequest('/api/realtime/reset', { method: 'POST' });
+      updatePoseHUD();
+      if (!silent) showToast('Set reset (not saved to history)');
+    }
+
+    async function savePoseSession() {
+      const countVal = selectedPoseEx.id === 'plank' ? plankSeconds : totalReps;
+      if (countVal <= 0) {
+        showToast('Log at least 1 rep or second before saving');
+        return;
+      }
+
+      const payload = {
+        exercise: selectedPoseEx.id,
+        total_reps: countVal,
+        left_counter: selectedPoseEx.id === 'bicep_curl' ? leftCounter : null,
+        right_counter: selectedPoseEx.id === 'bicep_curl' ? rightCounter : null,
+        form_score: formScore,
+        errors: poseErrorsLog
+      };
+
+      await apiRequest('/api/stats/record', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+
+      todayTotalReps += countVal;
+      document.getElementById('today-total-reps').textContent = todayTotalReps;
+      const friBar = document.getElementById('fri-bar');
+      if (friBar) friBar.style.height = '96%';
+
+      score = Math.min(99, score + 2);
+      document.getElementById('activity-score-val').textContent = score;
+
+      const unitLabel = selectedPoseEx.id === 'plank'
+        ? `${plankSeconds}s hold`
+        : selectedPoseEx.id === 'bicep_curl'
+          ? `${leftCounter}L / ${rightCounter}R reps`
+          : `${totalReps} reps`;
+
+      const list = document.getElementById('analytics-sessions-list');
+      const row = document.createElement('div');
+      row.className = 'flex items-center justify-between p-2 rounded-xl bg-[#FF6A1A]/15 border border-[#FF6A1A]/35';
+      row.innerHTML = `
+        <div>
+          <p class="text-[12px] font-semibold text-white">${selectedPoseEx.name} (Pose AI)</p>
+          <p class="text-[10px] text-white/75">${unitLabel} • Form Score ${formScore}% • ${poseErrorsLog.length} errors</p>
+        </div>
+        <span class="text-xs text-[#FF6A1A] font-extrabold">${formScore}%</span>
+      `;
+      list.prepend(row);
+
+      playPoseCue('succeed');
+      showToast(`Saved ${selectedPoseEx.name} (${unitLabel}) to Analytics!`);
+      resetPoseSession(true);
+    }
+
+    // =========================================================
+    // 9. VIDEO UPLOAD, DEMO ANALYSIS & SNAPSHOT JUMP
+    // =========================================================
+    function handleVideoUpload(e) {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      document.getElementById('video-file-label').textContent = file.name;
+      const player = document.getElementById('annotated-video-player');
+      player.src = URL.createObjectURL(file);
+      player.classList.remove('hidden');
+      document.getElementById('annotated-video-placeholder').classList.add('hidden');
+      runVideoAnalysisPipeline(file.name, '/api/video/upload');
+    }
+
+    function runDemoVideoAnalysis(demoExId) {
+      selectPoseExercise(demoExId);
+      runVideoAnalysisPipeline(`${demoExId}_demo.mp4`, '/api/video/analyze-demo');
+    }
+
+    function runVideoAnalysisPipeline(label, endpoint) {
+      if (videoAnalyzing) return;
+      videoAnalyzing = true;
+      document.querySelectorAll('.demo-vid-btn').forEach(b => b.disabled = true);
+
+      const box = document.getElementById('video-processing-box');
+      const bar = document.getElementById('video-proc-bar');
+      const pctText = document.getElementById('video-proc-pct');
+      const statusText = document.getElementById('video-proc-status');
+      box.classList.remove('hidden');
+
+      apiRequest(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({ file: label, exercise: selectedPoseEx.id })
+      });
+
+      let pct = 0;
+      const procTimer = setInterval(() => {
+        pct += 14;
+        if (pct >= 100) {
+          pct = 100;
+          clearInterval(procTimer);
+          videoAnalyzing = false;
+          document.querySelectorAll('.demo-vid-btn').forEach(b => b.disabled = false);
+          statusText.textContent = `Complete: ${label}`;
+          pctText.textContent = '100%';
+          bar.style.width = '100%';
+
+          document.getElementById('vid-res-score').textContent = '91%';
+          document.getElementById('vid-res-reps').textContent = selectedPoseEx.id === 'bicep_curl' ? '8L / 8R' : selectedPoseEx.id === 'plank' ? '32s' : '14';
+          document.getElementById('vid-res-dur').textContent = '00:16';
+          showToast(`Annotated H.264 stream ready for ${label}`);
+        } else {
+          statusText.textContent = `Analyzing ${label} on CPU...`;
+          pctText.textContent = `${pct}%`;
+          bar.style.width = `${pct}%`;
+        }
+      }, 240);
+    }
+
+    function jumpToVideoTimestamp(ts, errName) {
+      document.getElementById('vid-timestamp-readout').textContent = `Jumped to ${ts} • ${errName}`;
+      const player = document.getElementById('annotated-video-player');
+      if (player && !player.classList.contains('hidden') && player.duration) {
+        const parts = ts.split(':');
+        const secs = parseInt(parts[0], 10) * 60 + parseFloat(parts[1]);
+        player.currentTime = Math.min(player.duration, secs);
+      }
+      showToast(`Jumped to ${ts}: ${errName}`);
+    }
+
+    // =========================================================
+    // 10. CUSTOM EXERCISE & GOALS MODALS
+    // =========================================================
+    function openCustomExerciseModal() {
+      document.getElementById('custom-exercise-modal').classList.remove('hidden');
+    }
+
+    function closeCustomExerciseModal() {
+      document.getElementById('custom-exercise-modal').classList.add('hidden');
+    }
+
+    async function saveCustomExercise() {
+      const name = document.getElementById('custom-ex-name').value.trim();
+      if (!name) {
+        showToast('Enter a custom exercise name');
+        return;
+      }
+      const cat = document.getElementById('custom-ex-cat').value;
+      const mode = document.getElementById('custom-ex-mode').value;
+      const goal = parseInt(document.getElementById('custom-ex-goal').value, 10) || 15;
+      const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+
+      const newEx = { id, name, category: cat, mode, goal, errors: ['Form deviation detected'] };
+      poseExerciseCatalog.unshift(newEx);
+
+      await apiRequest('/api/exercises', {
+        method: 'POST',
+        body: JSON.stringify(newEx)
+      });
+
+      closeCustomExerciseModal();
+      selectPoseExercise(id);
+      populateGoalsSelect();
+      showToast(`Added custom exercise: ${name}`);
+    }
+
+    function populateGoalsSelect() {
+      const sel = document.getElementById('goal-ex-select');
+      sel.innerHTML = poseExerciseCatalog.map(ex => `<option value="${ex.id}" class="bg-[#0F2030]">${ex.name}</option>`).join('');
+      sel.value = selectedPoseEx.id;
+      loadSelectedExerciseGoal();
+    }
+
+    function loadSelectedExerciseGoal() {
+      const id = document.getElementById('goal-ex-select').value;
+      const ex = poseExerciseCatalog.find(e => e.id === id);
+      if (ex) {
+        document.getElementById('goal-daily-val').value = ex.goal;
+      }
+      document.getElementById('goal-weekly-days').value = weeklyGoalDays;
+    }
+
+    function openGoalsModal() {
+      populateGoalsSelect();
+      document.getElementById('goals-modal').classList.remove('hidden');
+    }
+
+    function closeGoalsModal() {
+      document.getElementById('goals-modal').classList.add('hidden');
+    }
+
+    async function savePoseGoals() {
+      const id = document.getElementById('goal-ex-select').value;
+      const newDaily = parseInt(document.getElementById('goal-daily-val').value, 10) || 15;
+      const newWeekly = parseInt(document.getElementById('goal-weekly-days').value, 10) || 5;
+
+      const ex = poseExerciseCatalog.find(e => e.id === id);
+      if (ex) ex.goal = newDaily;
+      weeklyGoalDays = newWeekly;
+
+      await apiRequest('/api/stats/goal', { method: 'POST', body: JSON.stringify({ exercise: id, daily_goal: newDaily }) });
+      await apiRequest('/api/stats/weekly-goal', { method: 'POST', body: JSON.stringify({ weekly_days: newWeekly }) });
+
+      document.getElementById('weekly-days-label').innerHTML = `Active Days: <span class="text-[#FF6A1A] font-bold">${weeklyActiveDays} / ${weeklyGoalDays}</span> • <span id="today-total-reps" class="text-white font-semibold">${todayTotalReps}</span> reps today`;
+      updatePoseHUD();
+      closeGoalsModal();
+      showToast('Daily & weekly goals updated');
+    }
+
+    // Initialize Pose AI Catalog & Attempt Initial GET /api/exercises
+    renderPoseExercises();
+    updatePoseHUD();
+    apiRequest('/api/exercises');
+  </script>
+</body>
+</html>
