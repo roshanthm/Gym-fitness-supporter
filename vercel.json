@@ -1,0 +1,10 @@
+{
+  "buildCommand": "cd axion-app && npm install && npm run build",
+  "outputDirectory": "axion-app/dist",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

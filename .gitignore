@@ -1,0 +1,32 @@
+# Python / Virtual Environments
+venv/
+**/venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.pyo
+.Python
+
+# Node / Build outputs
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.vite/
+.vercel/
+.env
+.env.local
+.env.*.local
+
+# Generated runtime media & snapshots from backend video analysis
+FitFusion-AI/backend/static/media/
+FitFusion-AI/backend/static/images/
+
+# External cloned reference repositories (separate .git repos)
+Exercise-Correction/
+Good-GYM/
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
+*.log

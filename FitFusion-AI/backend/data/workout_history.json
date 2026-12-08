@@ -1,0 +1,27 @@
+{
+  "daily_records": {
+    "2026-12-03": {
+      "squat": 7
+    },
+    "2026-12-08": {
+      "squat": 5
+    }
+  },
+  "sessions": [
+    {
+      "timestamp": "2026-12-03 22:16:48",
+      "exercise": "squat",
+      "count": 7,
+      "errors": 10,
+      "source": "realtime"
+    },
+    {
+      "timestamp": "2026-12-08 20:08:22",
+      "exercise": "squat",
+      "count": 5,
+      "errors": 4,
+      "source": "realtime"
+    }
+  ],
+  "last_updated": "2026-12-08 20:08:22"
+}

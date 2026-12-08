@@ -1,0 +1,162 @@
+import { formatMMSS } from '../../data/liveRunData';
+
+export default function PoseTelemetryHud({
+  selectedId,
+  stats,
+  plankHoldSec,
+  cameraActive,
+  savingSet,
+  onReset,
+  onSaveSet,
+}) {
+  const isBicep = selectedId === 'bicep_curl';
+  const isPlank = selectedId === 'plank';
+
+  const leftCount =
+    stats.counter && typeof stats.counter === 'object'
+      ? Number(stats.counter.left_counter ?? 0)
+      : 0;
+  const rightCount =
+    stats.counter && typeof stats.counter === 'object'
+      ? Number(stats.counter.right_counter ?? 0)
+      : 0;
+
+  const totalReps = Number(stats.total_reps ?? 0);
+  const saveCount = isPlank ? plankHoldSec : totalReps;
+
+  const stageText = stats.stage
+    ? String(stats.stage).toUpperCase()
+    : cameraActive
+    ? 'TRACKING'
+    : 'READY';
+
+  const errorsList = Array.isArray(stats.errors) ? stats.errors : [];
+
+  let badgeClass =
+    'px-2.5 py-1 rounded-full bg-white/10 border border-white/20 text-[10px] font-extrabold text-white/75';
+  let badgeText = 'IDLE • READY';
+
+  if (cameraActive) {
+    if (!stats.pose_detected) {
+      badgeClass =
+        'px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-[10px] font-extrabold text-amber-200';
+      badgeText = 'NO POSE IN FRAME';
+    } else if (stats.has_error) {
+      badgeClass =
+        'px-2.5 py-1 rounded-full bg-[#FF6A1A]/25 border border-[#FF6A1A] text-[10px] font-extrabold text-[#FF6A1A]';
+      badgeText = `⚠ FORM ERROR (${stats.total_errors ?? errorsList.length})`;
+    } else {
+      badgeClass =
+        'px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-extrabold text-emerald-300';
+      badgeText = `✓ GOOD FORM • ${(stats.engine || 'AI').toUpperCase()}`;
+    }
+  }
+
+  return (
+    <div className="glass-drawer rounded-[22px] p-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        {/* Real Backend Counter: Single Integer OR Left/Right Split OR Plank Hold Timer */}
+        <div id="pose-counter-display" className="flex items-baseline gap-2">
+          {isBicep ? (
+            <div className="flex items-center gap-3">
+              <div>
+                <span className="text-[26px] font-extrabold text-white leading-none tabular-nums">
+                  {leftCount}
+                </span>
+                <span className="text-[10px] font-bold text-[#FF6A1A] ml-0.5">L</span>
+              </div>
+              <span className="text-white/30 text-lg">/</span>
+              <div>
+                <span className="text-[26px] font-extrabold text-white leading-none tabular-nums">
+                  {rightCount}
+                </span>
+                <span className="text-[10px] font-bold text-[#FF6A1A] ml-0.5">R</span>
+              </div>
+            </div>
+          ) : isPlank ? (
+            <div>
+              <div className="text-[28px] font-extrabold text-white leading-none tabular-nums">
+                {formatMMSS(plankHoldSec)}
+              </div>
+              <div className="text-[9.5px] font-bold text-[#FF6A1A] uppercase mt-0.5">
+                {stageText}
+              </div>
+            </div>
+          ) : (
+            <>
+              <span
+                id="pose-rep-number"
+                className="text-[36px] font-extrabold text-white leading-none tabular-nums"
+              >
+                {totalReps}
+              </span>
+              <span id="pose-rep-unit" className="text-[11px] font-bold text-white/70 uppercase">
+                REPS
+              </span>
+            </>
+          )}
+        </div>
+
+        <div className="flex flex-col items-end gap-1">
+          <span
+            id="pose-stage-pill"
+            className="px-2.5 py-0.5 rounded-full bg-white/15 text-[10px] font-extrabold tracking-wider text-white"
+          >
+            {stageText}
+          </span>
+          <span id="pose-form-badge" className={badgeClass}>
+            {badgeText}
+          </span>
+        </div>
+      </div>
+
+      {/* Real Backend Form Error Feed */}
+      <div
+        id="pose-error-feed"
+        className="max-h-[60px] overflow-y-auto no-scrollbar space-y-1 bg-[#0B1622]/65 rounded-xl p-2 border border-white/10 text-[10px]"
+      >
+        {errorsList.length === 0 ? (
+          <p className="text-white/60">
+            {cameraActive
+              ? 'No posture mistakes detected in current set.'
+              : 'Start camera for real-time AI form feedback.'}
+          </p>
+        ) : (
+          errorsList.map((item, idx) => (
+            <div
+              key={`${item.stage}-${item.timestamp}-${idx}`}
+              className="flex items-center justify-between text-[#FF6A1A] font-semibold"
+            >
+              <span>⚠ {item.stage || 'Form issue'}</span>
+              <span className="tabular-nums text-white/65">{item.timestamp ?? 0}s</span>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Reset & Save Real Set */}
+      <div className="flex items-center justify-between gap-1.5 pt-0.5">
+        <button
+          type="button"
+          onClick={onReset}
+          className="px-3 py-1.5 rounded-full glass-btn text-[10px] font-bold text-white/85"
+        >
+          Reset
+        </button>
+
+        <button
+          type="button"
+          disabled={saveCount <= 0 || savingSet}
+          onClick={onSaveSet}
+          className="px-3.5 py-1.5 rounded-full orange-glow-btn text-[10.5px] font-extrabold text-white disabled:opacity-45 disabled:pointer-events-none"
+        >
+          {savingSet
+            ? 'Saving...'
+            : saveCount > 0
+            ? `Finish & Save (${saveCount}${isPlank ? 's' : ''}) ✓`
+            : 'Finish & Save Set ✓'}
+        </button>
+      </div>
+    </div>
+  );
+}

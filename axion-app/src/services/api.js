@@ -1,0 +1,210 @@
+/**
+ * API client for FitFusion-AI FastAPI backend.
+ * - On localhost dev: defaults to '' (uses Vite proxy /api and /static -> 127.0.0.1:8000).
+ * - On Vercel / Mobile: uses VITE_API_BASE_URL, ?api=https://... query param, or localStorage.
+ */
+
+const STORAGE_KEY = 'axion_api_base_url';
+
+function normalizeBaseUrl(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw.trim().replace(/\/+$/, '');
+}
+
+export function getApiBaseUrl() {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    const qp = params.get('api');
+    if (qp !== null) {
+      const cleaned = normalizeBaseUrl(qp);
+      try {
+        if (cleaned) window.localStorage.setItem(STORAGE_KEY, cleaned);
+        else window.localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      return cleaned;
+    }
+
+    try {
+      const stored = window.localStorage.getItem(STORAGE_KEY);
+      if (stored) return normalizeBaseUrl(stored);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  return normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL || '');
+}
+
+export function setApiBaseUrl(url) {
+  const cleaned = normalizeBaseUrl(url);
+  if (typeof window !== 'undefined') {
+    try {
+      if (cleaned) window.localStorage.setItem(STORAGE_KEY, cleaned);
+      else window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return cleaned;
+}
+
+export function resolveBackendUrl(path) {
+  if (!path) return '';
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = getApiBaseUrl();
+  if (!base) return path;
+  return path.startsWith('/') ? `${base}${path}` : `${base}/${path}`;
+}
+
+async function parseError(res) {
+  let detail = `HTTP ${res.status} ${res.statusText}`;
+  try {
+    const body = await res.json();
+    if (body && typeof body.detail === 'string') {
+      detail = body.detail;
+    } else if (body && Array.isArray(body.detail)) {
+      detail = body.detail.map((d) => d.msg || JSON.stringify(d)).join('; ');
+    }
+  } catch {
+    try {
+      const text = await res.text();
+      if (text) detail = text;
+    } catch {
+      // Ignore secondary parse error
+    }
+  }
+  return detail;
+}
+
+export async function apiRequest(endpoint, options = {}) {
+  const { method = 'GET', body = null, headers = {}, signal } = options;
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+
+  const finalHeaders = isFormData
+    ? headers
+    : {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...headers,
+      };
+
+  const url = resolveBackendUrl(endpoint);
+
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: finalHeaders,
+      body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
+      signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    throw new Error('Backend server unreachable. Start FastAPI or set Backend URL.');
+  }
+
+  if (!res.ok) {
+    const detail = await parseError(res);
+    throw new Error(detail);
+  }
+
+  return res.json();
+}
+
+export const poseApi = {
+  health: () => apiRequest('/api/health'),
+
+  getExercises: () => apiRequest('/api/exercises'),
+
+  createCustomExercise: (payload) =>
+    apiRequest('/api/exercises', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  sendRealtimeFrame: ({ type, sessionId, engine = 'auto', frameBlob, signal }) => {
+    const params = new URLSearchParams({
+      type,
+      session_id: sessionId,
+      engine,
+    });
+    const fd = new FormData();
+    fd.append('frame', frameBlob, 'frame.jpg');
+    return apiRequest(`/api/realtime/frame?${params.toString()}`, {
+      method: 'POST',
+      body: fd,
+      signal,
+    });
+  },
+
+  resetRealtime: ({ type, sessionId, engine = 'auto' }) => {
+    const params = new URLSearchParams({
+      type,
+      session_id: sessionId,
+      engine,
+    });
+    return apiRequest(`/api/realtime/reset?${params.toString()}`, {
+      method: 'POST',
+    });
+  },
+
+  getRealtimeStatus: ({ type, sessionId, engine = 'auto' }) => {
+    const params = new URLSearchParams({
+      type,
+      session_id: sessionId,
+      engine,
+    });
+    return apiRequest(`/api/realtime/status?${params.toString()}`);
+  },
+
+  getLocalCameraStreamUrl: ({ type, sessionId, engine = 'auto' }) => {
+    const params = new URLSearchParams({
+      type,
+      session_id: sessionId,
+      engine,
+      t: String(Date.now()),
+    });
+    return resolveBackendUrl(`/api/realtime/local-camera?${params.toString()}`);
+  },
+
+  stopLocalCamera: () =>
+    apiRequest('/api/realtime/stop-local-camera', {
+      method: 'POST',
+    }),
+
+  uploadVideo: ({ type, engine = 'auto', file }) => {
+    const params = new URLSearchParams({ type, engine });
+    const fd = new FormData();
+    fd.append('file', file);
+    return apiRequest(`/api/video/upload?${params.toString()}`, {
+      method: 'POST',
+      body: fd,
+    });
+  },
+
+  analyzeDemo: ({ demoName, type, engine = 'auto' }) => {
+    const params = new URLSearchParams({
+      demo_name: demoName,
+      type,
+      engine,
+    });
+    return apiRequest(`/api/video/analyze-demo?${params.toString()}`, {
+      method: 'POST',
+    });
+  },
+
+  getStats: (year = null, month = null) => {
+    const params = new URLSearchParams();
+    if (year != null) params.set('year', String(year));
+    if (month != null) params.set('month', String(month));
+    const qs = params.toString();
+    return apiRequest(`/api/stats${qs ? `?${qs}` : ''}`);
+  },
+
+  recordStats: ({ exercise, count, errors = 0, source = 'realtime' }) =>
+    apiRequest('/api/stats/record', {
+      method: 'POST',
+      body: { exercise, count, errors, source },
+    }),
+};
