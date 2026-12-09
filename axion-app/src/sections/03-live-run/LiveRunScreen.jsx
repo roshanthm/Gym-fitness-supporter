@@ -186,6 +186,7 @@ export default function LiveRunScreen() {
           id="live-run-map-svg"
           className="absolute inset-0 w-full h-full pointer-events-none"
           viewBox="0 0 364 764"
+          preserveAspectRatio="xMidYMid slice"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >

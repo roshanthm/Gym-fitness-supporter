@@ -3,6 +3,7 @@ import StatusBar from '../../components/common/StatusBar';
 import { useAxion } from '../../context/AxionContext';
 import { POSE_CATEGORIES } from '../../data/poseExercises';
 import { poseApi, getApiBaseUrl, setApiBaseUrl } from '../../services/api';
+import PoseReliabilityPanel from './PoseReliabilityPanel';
 import PoseTelemetryHud from './PoseTelemetryHud';
 import PoseVideoReview from './PoseVideoReview';
 import PoseViewport from './PoseViewport';
@@ -10,12 +11,23 @@ import PoseViewport from './PoseViewport';
 const EMPTY_STATS = {
   engine: 'hybrid',
   pose_detected: false,
+  pose_incomplete: false,
+  missing_parts: [],
+  camera_guidance: '',
   has_error: false,
+  active_errors: [],
   counter: 0,
   total_reps: 0,
+  clean_reps: 0,
+  incomplete_reps: 0,
+  form_score: 0,
+  form_assessment: { insufficient_data: true, status: 'no_pose' },
   stage: null,
   errors: [],
   total_errors: 0,
+  hold_sec: 0,
+  correct_hold_sec: 0,
+  diagnostics: {},
 };
 
 function createSessionId() {
@@ -26,6 +38,8 @@ export default function PoseAiScreen() {
   const {
     activeScreen,
     setActiveScreen,
+    viewMode,
+    switchViewMode,
     poseExercises,
     exercisesLoading,
     exercisesError,
@@ -50,16 +64,19 @@ export default function PoseAiScreen() {
   const [annotatedFrame, setAnnotatedFrame] = useState('');
   const [localStreamUrl, setLocalStreamUrl] = useState('');
   const [hasBackendFrame, setHasBackendFrame] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const [viewportError, setViewportError] = useState('');
 
   const [mirror, setMirror] = useState(true);
   const [voice, setVoice] = useState(true);
 
   const [stats, setStats] = useState(EMPTY_STATS);
-  const [plankHoldSec, setPlankHoldSec] = useState(0);
   const [savingSet, setSavingSet] = useState(false);
   const [showBackendInput, setShowBackendInput] = useState(false);
   const [backendUrlInput, setBackendUrlInput] = useState(() => getApiBaseUrl());
+  const [videoResult, setVideoResult] = useState(null);
+  const [videoSource, setVideoSource] = useState('');
+  const [presentationPane, setPresentationPane] = useState('live'); // 'live' | 'video'
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -71,6 +88,7 @@ export default function PoseAiScreen() {
   const sessionIdRef = useRef(createSessionId());
   const requestSeqRef = useRef(0);
   const inFlightRef = useRef(false);
+  const consecutiveErrRef = useRef(0);
 
   const prevRepsRef = useRef(0);
   const lastSpokenErrRef = useRef('');
@@ -104,6 +122,7 @@ export default function PoseAiScreen() {
   const stopPoseCamera = useCallback(async () => {
     loopActiveRef.current = false;
     inFlightRef.current = false;
+    consecutiveErrRef.current = 0;
     requestSeqRef.current += 1;
 
     clearTimeout(frameTimerRef.current);
@@ -123,8 +142,10 @@ export default function PoseAiScreen() {
     }
 
     const prevMode = selectedRef.current.activeMode;
+    const prevSid = sessionIdRef.current;
     setCameraActive(false);
     setActiveMode(null);
+    setReconnecting(false);
     setLocalStreamUrl('');
 
     if ('speechSynthesis' in window) {
@@ -141,6 +162,9 @@ export default function PoseAiScreen() {
       } catch {
         // Ignore stop cleanup failure if backend is already down
       }
+    }
+    if (prevSid) {
+      poseApi.closeRealtime(prevSid).catch(() => {});
     }
   }, []);
 
@@ -159,28 +183,14 @@ export default function PoseAiScreen() {
     }
   }, [stats.total_reps, cameraActive, playPoseAudioFile]);
 
-  // Voice cue when real backend form error triggers
+  // Voice cue when real backend form error triggers (speaks explainable correction)
   useEffect(() => {
-    if (
-      cameraActive &&
-      stats.has_error &&
-      Array.isArray(stats.errors) &&
-      stats.errors.length > 0
-    ) {
-      speakCorrection(`Fix ${stats.errors[0].stage}`);
-    }
-  }, [cameraActive, stats.has_error, stats.errors, speakCorrection]);
-
-  // Plank real hold-time ticker (only advances while backend confirms pose_detected during active camera)
-  useEffect(() => {
-    if (!cameraActive || selectedPoseId !== 'plank' || !stats.pose_detected) {
-      return undefined;
-    }
-    const iv = setInterval(() => {
-      setPlankHoldSec((s) => s + 1);
-    }, 1000);
-    return () => clearInterval(iv);
-  }, [cameraActive, selectedPoseId, stats.pose_detected]);
+    if (!cameraActive || !stats.has_error) return;
+    const activeErr = Array.isArray(stats.active_errors) && stats.active_errors[0];
+    const fallbackErr = Array.isArray(stats.errors) && stats.errors[0];
+    const cue = activeErr?.correction || (fallbackErr ? `Fix ${fallbackErr.stage}` : '');
+    if (cue) speakCorrection(cue);
+  }, [cameraActive, stats.has_error, stats.active_errors, stats.errors, speakCorrection]);
 
   const startBrowserWebcam = useCallback(async () => {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -204,15 +214,17 @@ export default function PoseAiScreen() {
 
     setAnnotatedFrame('');
     setHasBackendFrame(false);
+    setReconnecting(false);
     setActiveMode('browser');
     setCameraActive(true);
     loopActiveRef.current = true;
+    consecutiveErrRef.current = 0;
     const seqAtStart = ++requestSeqRef.current;
 
     const tick = async () => {
       if (!loopActiveRef.current || seqAtStart !== requestSeqRef.current) return;
       if (inFlightRef.current) {
-        frameTimerRef.current = setTimeout(tick, 45);
+        frameTimerRef.current = setTimeout(tick, 40);
         return;
       }
 
@@ -255,6 +267,8 @@ export default function PoseAiScreen() {
               });
 
               if (loopActiveRef.current && seqAtStart === requestSeqRef.current) {
+                consecutiveErrRef.current = 0;
+                setReconnecting(false);
                 if (data.frame) setAnnotatedFrame(data.frame);
                 setHasBackendFrame(true);
                 setStats(data);
@@ -262,9 +276,15 @@ export default function PoseAiScreen() {
               }
             } catch (err) {
               if (err?.name !== 'AbortError' && loopActiveRef.current) {
-                setViewportError(err.message || 'Backend pose analysis failed.');
-                await stopPoseCamera();
-                return;
+                consecutiveErrRef.current += 1;
+                if (consecutiveErrRef.current < 3) {
+                  setReconnecting(true);
+                } else {
+                  setReconnecting(false);
+                  setViewportError(err.message || 'Backend pose analysis failed.');
+                  await stopPoseCamera();
+                  return;
+                }
               }
             } finally {
               inFlightRef.current = false;
@@ -274,7 +294,7 @@ export default function PoseAiScreen() {
       }
 
       if (loopActiveRef.current && seqAtStart === requestSeqRef.current) {
-        frameTimerRef.current = setTimeout(tick, 35);
+        frameTimerRef.current = setTimeout(tick, consecutiveErrRef.current > 0 ? 350 : 35);
       }
     };
 
@@ -289,6 +309,7 @@ export default function PoseAiScreen() {
     });
     setAnnotatedFrame('');
     setHasBackendFrame(false);
+    setReconnecting(false);
     setLocalStreamUrl(url);
     setActiveMode('local');
     setCameraActive(true);
@@ -302,11 +323,12 @@ export default function PoseAiScreen() {
         });
         setStats(data);
         setHasBackendFrame(true);
+        setReconnecting(false);
       } catch (err) {
         setViewportError(err.message || 'Lost connection to PC Stream status.');
         stopPoseCamera();
       }
-    }, 450);
+    }, 400);
   }, [stopPoseCamera]);
 
   const startPoseCamera = useCallback(async () => {
@@ -371,7 +393,6 @@ export default function PoseAiScreen() {
   }
 
   async function resetPoseSession(silent = false) {
-    setPlankHoldSec(0);
     prevRepsRef.current = 0;
     setStats({
       ...EMPTY_STATS,
@@ -409,7 +430,6 @@ export default function PoseAiScreen() {
     setViewportError('');
     setAnnotatedFrame('');
     setHasBackendFrame(false);
-    setPlankHoldSec(0);
     prevRepsRef.current = 0;
     setStats({
       ...EMPTY_STATS,
@@ -426,9 +446,15 @@ export default function PoseAiScreen() {
 
   async function savePoseSet() {
     const count =
-      selectedPoseId === 'plank' ? plankHoldSec : Number(stats.total_reps || 0);
+      selectedPoseId === 'plank'
+        ? Math.round(Number(stats.hold_sec || 0))
+        : Number(stats.total_reps || 0);
     if (count <= 0) {
-      showToast('Complete at least 1 rep before saving.');
+      showToast(
+        selectedPoseId === 'plank'
+          ? 'Hold plank for at least 1s before saving.'
+          : 'Complete at least 1 rep before saving.'
+      );
       return;
     }
 
@@ -473,6 +499,160 @@ export default function PoseAiScreen() {
     (ex) => category === 'All' || ex.cat === category
   );
 
+  const backendBadge = (
+    <span
+      id="pose-backend-badge"
+      className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${
+        backendConnected
+          ? 'bg-emerald-500/20 text-emerald-300'
+          : 'bg-rose-500/20 text-rose-300'
+      }`}
+    >
+      {exercisesLoading
+        ? 'CONNECTING...'
+        : backendConnected
+        ? 'AI ENGINE LIVE'
+        : 'BACKEND OFFLINE'}
+    </span>
+  );
+
+  const errorBanner = exercisesError && (
+    <div className="rounded-2xl bg-rose-500/15 border border-rose-400/50 px-3 py-2 text-[10px] text-rose-200 space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span>⚠ {exercisesError}</span>
+        <div className="flex items-center gap-1 flex-shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowBackendInput((v) => !v)}
+            className="px-2 py-1 rounded-full bg-white/15 font-bold text-white"
+          >
+            URL
+          </button>
+          <button
+            type="button"
+            onClick={refreshExercises}
+            className="px-2 py-1 rounded-full bg-rose-500/30 font-bold text-white"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+      {showBackendInput && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setApiBaseUrl(backendUrlInput);
+            refreshExercises();
+          }}
+          className="flex items-center gap-1.5 pt-0.5"
+        >
+          <input
+            type="url"
+            value={backendUrlInput}
+            onChange={(e) => setBackendUrlInput(e.target.value)}
+            placeholder="https://your-fastapi-tunnel.trycloudflare.com"
+            className="flex-1 rounded-xl bg-[#0B1622]/90 border border-white/20 px-2.5 py-1 text-[10px] text-white focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="px-2.5 py-1 rounded-xl bg-[#FF6A1A] font-bold text-white flex-shrink-0"
+          >
+            Connect
+          </button>
+        </form>
+      )}
+    </div>
+  );
+
+  const viewportEl = (
+    <PoseViewport
+      videoRef={videoRef}
+      canvasRef={canvasRef}
+      cameraActive={cameraActive}
+      activeMode={activeMode}
+      cameraSource={cameraSource}
+      setCameraSource={setCameraSource}
+      engineMode={engineMode}
+      setEngineMode={setEngineMode}
+      currentExercise={currentExercise}
+      annotatedFrame={annotatedFrame}
+      localStreamUrl={localStreamUrl}
+      onStreamError={handleStreamError}
+      onToggleCamera={handleToggleCamera}
+      poseDetected={Boolean(stats.pose_detected)}
+      hasBackendFrame={hasBackendFrame}
+      viewportError={viewportError}
+      flags={{ mirror, audio: poseAudioEnabled, voice }}
+      onToggleFlag={handleToggleFlag}
+      stats={stats}
+      isPresentation={viewMode === 'presentation'}
+    />
+  );
+
+  const telemetryEl = (
+    <PoseTelemetryHud
+      selectedId={selectedPoseId}
+      stats={stats}
+      plankHoldSec={Number(stats.hold_sec || 0)}
+      cameraActive={cameraActive}
+      savingSet={savingSet}
+      onReset={() => resetPoseSession(false)}
+      onSaveSet={savePoseSet}
+    />
+  );
+
+  const reliabilityEl = (
+    <PoseReliabilityPanel
+      backendConnected={backendConnected}
+      exercisesLoading={exercisesLoading}
+      cameraActive={cameraActive}
+      reconnecting={reconnecting}
+      stats={stats}
+      currentExercise={currentExercise}
+      compact={viewMode === 'mobile'}
+    />
+  );
+
+  const guidanceCard = currentExercise?.camera_guidance && (
+    <div className="glass-subcard rounded-[20px] p-3 space-y-1.5 text-[10.5px]">
+      <div className="flex items-center justify-between">
+        <span className="font-bold text-white">Camera Setup Guide</span>
+        <span className="px-2 py-0.5 rounded-full bg-[#FF6A1A]/15 text-[#FF6A1A] text-[9px] font-bold">
+          {currentExercise.camera_guidance.preferred_view}
+        </span>
+      </div>
+      <p className="text-[10px] text-white/70 leading-relaxed">
+        {currentExercise.camera_guidance.tip}
+      </p>
+      <div className="flex flex-wrap gap-1 pt-0.5">
+        {(currentExercise.camera_guidance.required_parts || []).map((p) => (
+          <span
+            key={p}
+            className="px-2 py-0.5 rounded-full bg-white/8 border border-white/10 text-[9px] text-white/80"
+          >
+            ✓ {p}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+
+  const videoReviewEl = (
+    <PoseVideoReview
+      selectedId={selectedPoseId}
+      engineMode={engineMode}
+      currentExercise={currentExercise}
+      persistedResult={videoResult}
+      setPersistedResult={setVideoResult}
+      persistedSource={videoSource}
+      setPersistedSource={setVideoSource}
+      compact={viewMode === 'mobile'}
+    />
+  );
+
+  const isDesktop = viewMode === 'desktop';
+  const isPresentation = viewMode === 'presentation';
+
   return (
     <section
       id="phone-7"
@@ -480,201 +660,312 @@ export default function PoseAiScreen() {
       aria-label="Screen 07: Pose AI"
     >
       <div className="phone-screen screen-7-bg">
-        {/* Header */}
-        <div className="px-4 pt-3">
-          <StatusBar
-            showWifi={false}
-            rightBadge={
-              <span
-                id="pose-backend-badge"
-                className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${
-                  backendConnected
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-rose-500/20 text-rose-300'
-                }`}
-              >
-                {exercisesLoading
-                  ? 'CONNECTING...'
-                  : backendConnected
-                  ? 'AI ENGINE LIVE'
-                  : 'BACKEND OFFLINE'}
-              </span>
-            }
-          />
-
-          <div className="header-row">
-            <button
-              type="button"
-              onClick={() => setActiveScreen(2)}
-              className="w-9 h-9 rounded-full glass-btn flex items-center justify-center text-white/90"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-              </svg>
-            </button>
-            <div className="px-3.5 py-1.5 rounded-full glass-btn text-[11px] font-bold text-white">
-              Pose AI Coach
-            </div>
-            <button
-              type="button"
-              onClick={() => setCustomExerciseModalOpen(true)}
-              className="px-2.5 py-1.5 rounded-full bg-[#FF6A1A] text-white text-[10px] font-extrabold shadow"
-            >
-              + Custom
-            </button>
-          </div>
-        </div>
-
-        {/* Scrollable Pose AI Trainer & Video Review */}
-        <div className="scroll-area px-4 mt-2 space-y-2 pb-2">
-          {/* Backend Disconnected Error Banner + Optional Remote URL Config for Vercel/Mobile */}
-          {exercisesError && (
-            <div className="rounded-2xl bg-rose-500/15 border border-rose-400/50 px-3 py-2 text-[10px] text-rose-200 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span>⚠ {exercisesError}</span>
-                <div className="flex items-center gap-1 flex-shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setShowBackendInput((v) => !v)}
-                    className="px-2 py-1 rounded-full bg-white/15 font-bold text-white"
-                  >
-                    URL
-                  </button>
-                  <button
-                    type="button"
-                    onClick={refreshExercises}
-                    className="px-2 py-1 rounded-full bg-rose-500/30 font-bold text-white"
-                  >
-                    Retry
-                  </button>
-                </div>
-              </div>
-              {showBackendInput && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    setApiBaseUrl(backendUrlInput);
-                    refreshExercises();
+        {/* PRESENTATION MODE (Maximized Fullscreen Hackathon Stage) */}
+        {isPresentation ? (
+          <div className="flex flex-col h-full p-4 gap-3 min-h-0">
+            <div className="flex items-center justify-between gap-3 flex-wrap flex-shrink-0">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="px-3.5 py-1.5 rounded-full glass-btn text-[12px] font-extrabold text-white">
+                  FitFusion AI • Pose Coach
+                </span>
+                <select
+                  aria-label="Select Exercise"
+                  value={selectedPoseId}
+                  onChange={(e) => {
+                    const ex = poseExercises.find((item) => item.id === e.target.value);
+                    if (ex) handleSelectExercise(ex);
                   }}
-                  className="flex items-center gap-1.5 pt-0.5"
+                  className="px-3 py-1.5 rounded-full glass-btn text-[11px] font-bold text-white bg-[#0B1622] focus:outline-none"
                 >
-                  <input
-                    type="url"
-                    value={backendUrlInput}
-                    onChange={(e) => setBackendUrlInput(e.target.value)}
-                    placeholder="https://your-fastapi-tunnel.trycloudflare.com"
-                    className="flex-1 rounded-xl bg-[#0B1622]/90 border border-white/20 px-2.5 py-1 text-[10px] text-white focus:outline-none"
-                  />
+                  {poseExercises
+                    .filter((e) => e.supported)
+                    .map((ex) => (
+                      <option key={ex.id} value={ex.id} className="bg-[#0B1622]">
+                        {ex.name} ({ex.mode})
+                      </option>
+                    ))}
+                </select>
+                <div className="flex items-center gap-1 p-1 rounded-full glass-subcard">
                   <button
-                    type="submit"
-                    className="px-2.5 py-1 rounded-xl bg-[#FF6A1A] font-bold text-white flex-shrink-0"
-                  >
-                    Connect
-                  </button>
-                </form>
-              )}
-            </div>
-          )}
-
-          {/* A. Exercise Selector Bar */}
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-              {POSE_CATEGORIES.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategory(cat)}
-                  className={
-                    category === cat
-                      ? 'pose-cat-btn px-2.5 py-1 rounded-full bg-[#FF6A1A] text-white text-[10px] font-bold'
-                      : 'pose-cat-btn px-2.5 py-1 rounded-full glass-btn text-white/80 text-[10px] font-semibold'
-                  }
-                >
-                  {cat === 'All' ? `All (${poseExercises.length})` : cat}
-                </button>
-              ))}
-            </div>
-            <div
-              id="pose-exercise-strip"
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
-            >
-              {filteredExercises.map((ex) => {
-                const active = ex.id === selectedPoseId;
-                return (
-                  <button
-                    key={ex.id}
                     type="button"
-                    onClick={() => handleSelectExercise(ex)}
-                    className={`px-2.5 py-1.5 rounded-2xl border text-left flex-shrink-0 transition-all ${
-                      !ex.supported
-                        ? 'bg-white/5 border-rose-400/40 text-white/45'
-                        : active
-                        ? 'bg-[#FF6A1A]/20 border-[#FF6A1A] text-white'
-                        : 'glass-subcard border-white/12 text-white/80 hover:border-white/30'
+                    onClick={() => setPresentationPane('live')}
+                    className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold transition ${
+                      presentationPane === 'live'
+                        ? 'bg-[#FF6A1A] text-white'
+                        : 'text-white/75 hover:text-white'
                     }`}
                   >
-                    <div className="text-[11px] font-bold leading-tight">{ex.name}</div>
-                    <div
-                      className={`text-[9px] ${
-                        !ex.supported
-                          ? 'text-rose-300'
-                          : active
-                          ? 'text-[#FF6A1A]'
-                          : 'text-white/55'
-                      } font-semibold`}
-                    >
-                      {ex.supported ? ex.mode : 'Invalid Config'}
-                    </div>
+                    Live Camera
                   </button>
-                );
-              })}
+                  <button
+                    type="button"
+                    onClick={() => setPresentationPane('video')}
+                    className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold transition ${
+                      presentationPane === 'video'
+                        ? 'bg-[#FF6A1A] text-white'
+                        : 'text-white/75 hover:text-white'
+                    }`}
+                  >
+                    Video Report{videoResult ? ' • Ready' : ''}
+                  </button>
+                </div>
+                {backendBadge}
+              </div>
+
+              <button
+                id="exit-presentation-btn"
+                type="button"
+                onClick={() => switchViewMode('desktop')}
+                className="px-3.5 py-1.5 rounded-full bg-white/12 hover:bg-white/20 border border-white/25 text-[11px] font-bold text-white transition"
+              >
+                ✕ Exit Presentation (Esc)
+              </button>
+            </div>
+
+            {errorBanner}
+
+            {presentationPane === 'video' ? (
+              <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pr-0.5">
+                {videoReviewEl}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_310px] lg:grid-cols-[minmax(0,1fr)_360px] gap-3.5 flex-1 min-h-0 overflow-y-auto md:overflow-hidden">
+                <div className="flex flex-col min-h-0 min-w-0">{viewportEl}</div>
+                <div className="flex flex-col gap-3 md:overflow-y-auto no-scrollbar min-h-0">
+                  {telemetryEl}
+                  {reliabilityEl}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : isDesktop ? (
+          /* DESKTOP MODE (Responsive 3-Column Live Row + Full-Width AI Workout Report Below) */
+          <div className="flex flex-col h-full min-h-0">
+            <div className="px-5 pt-4 pb-3 border-b border-white/10 flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveScreen(2)}
+                  className="w-9 h-9 rounded-full glass-btn flex items-center justify-center text-white/90"
+                  title="Back to Activity"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                  </svg>
+                </button>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-[15px] font-extrabold text-white tracking-tight">
+                      Pose AI Coach
+                    </h2>
+                    {backendBadge}
+                  </div>
+                  <p className="text-[10.5px] text-white/60">
+                    Real-time computer vision form coaching &amp; rep-by-rep analysis
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCustomExerciseModalOpen(true)}
+                  className="px-3 py-1.5 rounded-full bg-[#FF6A1A] text-white text-[11px] font-extrabold shadow"
+                >
+                  + Custom Exercise
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 space-y-4 flex-1 overflow-y-auto no-scrollbar">
+              <div className="grid grid-cols-1 md:grid-cols-[210px_minmax(0,1fr)_255px] lg:grid-cols-[260px_minmax(0,1fr)_330px] xl:grid-cols-[290px_minmax(0,1fr)_365px] gap-3.5 lg:gap-4 items-start">
+                {/* LEFT COLUMN: Navigation, Category Filter, Exercise Selector, Adaptive Guidance */}
+                <aside className="space-y-3 min-w-0">
+                  {errorBanner}
+
+                  <div className="glass-subcard rounded-[22px] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-white">Exercises</span>
+                      <span className="text-[9.5px] text-white/55">{filteredExercises.length} available</span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1">
+                      {POSE_CATEGORIES.map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setCategory(cat)}
+                          className={
+                            category === cat
+                              ? 'pose-cat-btn px-2.5 py-1 rounded-full bg-[#FF6A1A] text-white text-[10px] font-bold'
+                              : 'pose-cat-btn px-2.5 py-1 rounded-full glass-btn text-white/80 text-[10px] font-semibold'
+                          }
+                        >
+                          {cat === 'All' ? `All (${poseExercises.length})` : cat}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div
+                      id="pose-exercise-strip"
+                      className="grid grid-cols-2 md:grid-cols-1 gap-1.5 max-h-[340px] overflow-y-auto no-scrollbar pr-0.5"
+                    >
+                      {filteredExercises.map((ex) => {
+                        const active = ex.id === selectedPoseId;
+                        return (
+                          <button
+                            key={ex.id}
+                            type="button"
+                            onClick={() => handleSelectExercise(ex)}
+                            className={`px-3 py-2 rounded-2xl border text-left transition-all flex items-center justify-between gap-2 ${
+                              !ex.supported
+                                ? 'bg-white/5 border-rose-400/40 text-white/45'
+                                : active
+                                ? 'bg-[#FF6A1A]/20 border-[#FF6A1A] text-white'
+                                : 'glass-subcard border-white/12 text-white/80 hover:border-white/30'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[11.5px] font-bold leading-tight truncate">{ex.name}</div>
+                              <div
+                                className={`text-[9.5px] ${
+                                  !ex.supported
+                                    ? 'text-rose-300'
+                                    : active
+                                    ? 'text-[#FF6A1A]'
+                                    : 'text-white/55'
+                                } font-semibold`}
+                              >
+                                {ex.supported ? ex.mode : 'Invalid Config'}
+                              </div>
+                            </div>
+                            {ex.has_form_correction && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[8.5px] font-bold flex-shrink-0">
+                                ML
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {guidanceCard}
+                </aside>
+
+                {/* CENTER COLUMN: Dominant Live Camera Viewport */}
+                <div className="space-y-3 min-w-0">
+                  {viewportEl}
+                </div>
+
+                {/* RIGHT COLUMN: Rep Counter, Form Score, Explainable Feedback, AI Reliability */}
+                <div className="space-y-3 min-w-0">
+                  {telemetryEl}
+                  {reliabilityEl}
+                </div>
+              </div>
+
+              {/* FULL-WIDTH VIDEO UPLOAD & AI WORKOUT ANALYSIS REPORT BELOW CAMERA */}
+              <div className="w-full min-w-0">{videoReviewEl}</div>
             </div>
           </div>
+        ) : (
+          /* MOBILE PREVIEW / ACTUAL PHONE MODE (Preserves Original Compact Frame) */
+          <>
+            <div className="px-4 pt-3">
+              <StatusBar showWifi={false} rightBadge={backendBadge} />
 
-          {/* B. Live Camera Trainer Container */}
-          <PoseViewport
-            videoRef={videoRef}
-            canvasRef={canvasRef}
-            cameraActive={cameraActive}
-            activeMode={activeMode}
-            cameraSource={cameraSource}
-            setCameraSource={setCameraSource}
-            engineMode={engineMode}
-            setEngineMode={setEngineMode}
-            currentExercise={currentExercise}
-            annotatedFrame={annotatedFrame}
-            localStreamUrl={localStreamUrl}
-            onStreamError={handleStreamError}
-            onToggleCamera={handleToggleCamera}
-            poseDetected={Boolean(stats.pose_detected)}
-            hasBackendFrame={hasBackendFrame}
-            viewportError={viewportError}
-            flags={{ mirror, audio: poseAudioEnabled, voice }}
-            onToggleFlag={handleToggleFlag}
-          />
+              <div className="header-row">
+                <button
+                  type="button"
+                  onClick={() => setActiveScreen(2)}
+                  className="w-9 h-9 rounded-full glass-btn flex items-center justify-center text-white/90"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                  </svg>
+                </button>
+                <div className="px-3.5 py-1.5 rounded-full glass-btn text-[11px] font-bold text-white">
+                  Pose AI Coach
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCustomExerciseModalOpen(true)}
+                  className="px-2.5 py-1.5 rounded-full bg-[#FF6A1A] text-white text-[10px] font-extrabold shadow"
+                >
+                  + Custom
+                </button>
+              </div>
+            </div>
 
-          {/* C. Live Telemetry & Glanceable HUD Card */}
-          <PoseTelemetryHud
-            selectedId={selectedPoseId}
-            stats={stats}
-            plankHoldSec={plankHoldSec}
-            cameraActive={cameraActive}
-            savingSet={savingSet}
-            onReset={() => resetPoseSession(false)}
-            onSaveSet={savePoseSet}
-          />
+            <div className="scroll-area w-full min-w-0 px-4 mt-2 space-y-2 pb-2">
+              {errorBanner}
 
-          {/* D. Video Upload & Review Container */}
-          <PoseVideoReview
-            selectedId={selectedPoseId}
-            engineMode={engineMode}
-            currentExercise={currentExercise}
-          />
-        </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                  {POSE_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategory(cat)}
+                      className={
+                        category === cat
+                          ? 'pose-cat-btn px-2.5 py-1 rounded-full bg-[#FF6A1A] text-white text-[10px] font-bold'
+                          : 'pose-cat-btn px-2.5 py-1 rounded-full glass-btn text-white/80 text-[10px] font-semibold'
+                      }
+                    >
+                      {cat === 'All' ? `All (${poseExercises.length})` : cat}
+                    </button>
+                  ))}
+                </div>
+                <div
+                  id="pose-exercise-strip"
+                  className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+                >
+                  {filteredExercises.map((ex) => {
+                    const active = ex.id === selectedPoseId;
+                    return (
+                      <button
+                        key={ex.id}
+                        type="button"
+                        onClick={() => handleSelectExercise(ex)}
+                        className={`px-2.5 py-1.5 rounded-2xl border text-left flex-shrink-0 transition-all ${
+                          !ex.supported
+                            ? 'bg-white/5 border-rose-400/40 text-white/45'
+                            : active
+                            ? 'bg-[#FF6A1A]/20 border-[#FF6A1A] text-white'
+                            : 'glass-subcard border-white/12 text-white/80 hover:border-white/30'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold leading-tight">{ex.name}</div>
+                        <div
+                          className={`text-[9px] ${
+                            !ex.supported
+                              ? 'text-rose-300'
+                              : active
+                              ? 'text-[#FF6A1A]'
+                              : 'text-white/55'
+                          } font-semibold`}
+                        >
+                          {ex.supported ? ex.mode : 'Invalid Config'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-        <div className="px-4 pb-2.5 pt-1 mt-auto">
-          <div className="home-indicator" />
-        </div>
+              {viewportEl}
+              {telemetryEl}
+              {reliabilityEl}
+              {videoReviewEl}
+            </div>
+
+            <div className="px-4 pb-2.5 pt-1 mt-auto">
+              <div className="home-indicator" />
+            </div>
+          </>
+        )}
       </div>
     </section>
   );

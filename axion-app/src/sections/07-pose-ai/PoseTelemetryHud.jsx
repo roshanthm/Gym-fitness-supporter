@@ -22,7 +22,9 @@ export default function PoseTelemetryHud({
       : 0;
 
   const totalReps = Number(stats.total_reps ?? 0);
-  const saveCount = isPlank ? plankHoldSec : totalReps;
+  const realHoldSec = Number(stats.hold_sec ?? plankHoldSec ?? 0);
+  const realCorrectHoldSec = Number(stats.correct_hold_sec ?? 0);
+  const saveCount = isPlank ? Math.round(realHoldSec) : totalReps;
 
   const stageText = stats.stage
     ? String(stats.stage).toUpperCase()
@@ -30,7 +32,21 @@ export default function PoseTelemetryHud({
     ? 'TRACKING'
     : 'READY';
 
+  const assessment = stats.form_assessment || {};
+  const insufficientData = Boolean(assessment.insufficient_data);
+  const formScoreVal = Number(assessment.form_score ?? stats.form_score ?? 0);
+  const completedReps = Number(assessment.completed_reps ?? totalReps);
+  const cleanReps = Number(assessment.clean_reps ?? stats.clean_reps ?? 0);
+  const imperfectReps = Number(assessment.imperfect_reps ?? Math.max(0, completedReps - cleanReps));
+  const incompleteReps = Number(assessment.incomplete_reps ?? stats.incomplete_reps ?? 0);
+  const detConf = assessment.detection_confidence;
+
+  const activeErrors = Array.isArray(stats.active_errors) ? stats.active_errors : [];
   const errorsList = Array.isArray(stats.errors) ? stats.errors : [];
+  const explainItems =
+    activeErrors.length > 0
+      ? activeErrors
+      : errorsList.slice(0, 3).map((e) => e.explain || e);
 
   let badgeClass =
     'px-2.5 py-1 rounded-full bg-white/10 border border-white/20 text-[10px] font-extrabold text-white/75';
@@ -40,7 +56,7 @@ export default function PoseTelemetryHud({
     if (!stats.pose_detected) {
       badgeClass =
         'px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-[10px] font-extrabold text-amber-200';
-      badgeText = 'NO POSE IN FRAME';
+      badgeText = stats.pose_incomplete ? 'BODY INCOMPLETE' : 'NO POSE IN FRAME';
     } else if (stats.has_error) {
       badgeClass =
         'px-2.5 py-1 rounded-full bg-[#FF6A1A]/25 border border-[#FF6A1A] text-[10px] font-extrabold text-[#FF6A1A]';
@@ -53,9 +69,9 @@ export default function PoseTelemetryHud({
   }
 
   return (
-    <div className="glass-drawer rounded-[22px] p-3 space-y-2">
+    <div className="glass-drawer rounded-[22px] p-3 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        {/* Real Backend Counter: Single Integer OR Left/Right Split OR Plank Hold Timer */}
+        {/* Real Backend Counter: Single Integer OR Left/Right Split OR Real Plank Hold Timer */}
         <div id="pose-counter-display" className="flex items-baseline gap-2">
           {isBicep ? (
             <div className="flex items-center gap-3">
@@ -76,10 +92,10 @@ export default function PoseTelemetryHud({
           ) : isPlank ? (
             <div>
               <div className="text-[28px] font-extrabold text-white leading-none tabular-nums">
-                {formatMMSS(plankHoldSec)}
+                {formatMMSS(Math.floor(realHoldSec))}
               </div>
-              <div className="text-[9.5px] font-bold text-[#FF6A1A] uppercase mt-0.5">
-                {stageText}
+              <div className="text-[9.5px] font-bold text-emerald-300 uppercase mt-0.5 tabular-nums">
+                {realCorrectHoldSec.toFixed(1)}s aligned / {realHoldSec.toFixed(1)}s total
               </div>
             </div>
           ) : (
@@ -110,27 +126,117 @@ export default function PoseTelemetryHud({
         </div>
       </div>
 
-      {/* Real Backend Form Error Feed */}
+      {/* Defensible Form Score Breakdown Card */}
+      <div
+        id="pose-form-score-card"
+        className="rounded-xl bg-[#0B1622]/75 border border-white/10 p-2.5 space-y-1.5"
+      >
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-bold text-white/80 uppercase tracking-wide">
+            Form Score
+          </span>
+          {insufficientData || (!cameraActive && totalReps === 0 && realHoldSec === 0) ? (
+            <span className="text-[10.5px] font-bold text-white/55">
+              Insufficient Data
+            </span>
+          ) : (
+            <span className="text-[13px] font-extrabold text-[#FF6A1A] tabular-nums">
+              {formScoreVal}/100
+            </span>
+          )}
+        </div>
+
+        {!isPlank ? (
+          <div className="grid grid-cols-4 gap-1 text-center text-[9px]">
+            <div className="rounded-lg bg-white/5 py-1">
+              <p className="font-extrabold text-white tabular-nums">{completedReps}</p>
+              <p className="text-white/50">Done</p>
+            </div>
+            <div className="rounded-lg bg-emerald-500/10 py-1">
+              <p className="font-extrabold text-emerald-300 tabular-nums">{cleanReps}</p>
+              <p className="text-white/50">Clean</p>
+            </div>
+            <div className="rounded-lg bg-amber-500/10 py-1">
+              <p className="font-extrabold text-amber-300 tabular-nums">{imperfectReps}</p>
+              <p className="text-white/50">Errors</p>
+            </div>
+            <div className="rounded-lg bg-white/5 py-1">
+              <p className="font-extrabold text-white/75 tabular-nums">{incompleteReps}</p>
+              <p className="text-white/50">Partial</p>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-3 gap-1 text-center text-[9px]">
+            <div className="rounded-lg bg-white/5 py-1">
+              <p className="font-extrabold text-white tabular-nums">{realHoldSec.toFixed(1)}s</p>
+              <p className="text-white/50">Total Hold</p>
+            </div>
+            <div className="rounded-lg bg-emerald-500/10 py-1">
+              <p className="font-extrabold text-emerald-300 tabular-nums">{realCorrectHoldSec.toFixed(1)}s</p>
+              <p className="text-white/50">Aligned</p>
+            </div>
+            <div className="rounded-lg bg-amber-500/10 py-1">
+              <p className="font-extrabold text-amber-300 tabular-nums">
+                {Number(stats.error_hold_sec ?? 0).toFixed(1)}s
+              </p>
+              <p className="text-white/50">Posture Err</p>
+            </div>
+          </div>
+        )}
+
+        <p className="text-[9.5px] text-white/60 leading-snug">
+          {assessment.summary ||
+            (detConf != null ? `Detection confidence: ${detConf}%` : 'Complete a full cycle to compute score.')}
+        </p>
+      </div>
+
+      {/* Explainable AI Feedback & Real Error Feed */}
       <div
         id="pose-error-feed"
-        className="max-h-[60px] overflow-y-auto no-scrollbar space-y-1 bg-[#0B1622]/65 rounded-xl p-2 border border-white/10 text-[10px]"
+        className="max-h-[150px] overflow-y-auto no-scrollbar space-y-1.5 bg-[#0B1622]/65 rounded-xl p-2 border border-white/10 text-[10px]"
       >
-        {errorsList.length === 0 ? (
+        {explainItems.length === 0 ? (
           <p className="text-white/60">
             {cameraActive
               ? 'No posture mistakes detected in current set.'
-              : 'Start camera for real-time AI form feedback.'}
+              : 'Start camera for explainable AI form coaching.'}
           </p>
         ) : (
-          errorsList.map((item, idx) => (
-            <div
-              key={`${item.stage}-${item.timestamp}-${idx}`}
-              className="flex items-center justify-between text-[#FF6A1A] font-semibold"
-            >
-              <span>⚠ {item.stage || 'Form issue'}</span>
-              <span className="tabular-nums text-white/65">{item.timestamp ?? 0}s</span>
-            </div>
-          ))
+          explainItems.map((item, idx) => {
+            const title = item.title || item.stage || 'Form issue';
+            const hasExplain = Boolean(item.measured_label || item.correction);
+            return (
+              <div
+                key={`${item.code || item.stage}-${item.timestamp ?? idx}-${idx}`}
+                className="rounded-lg bg-[#FF6A1A]/10 border border-[#FF6A1A]/35 p-1.5 space-y-0.5"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-bold text-[#FF6A1A]">⚠ {title}</span>
+                  <span className="text-[9px] text-white/65 tabular-nums">
+                    {item.confidence != null
+                      ? `${Math.round(Number(item.confidence) * 100)}% conf`
+                      : `${item.timestamp ?? 0}s`}
+                  </span>
+                </div>
+                {item.body_part && (
+                  <p className="text-[9px] text-white/75">
+                    Body part: <strong className="text-white">{item.body_part}</strong>
+                  </p>
+                )}
+                {hasExplain && item.measured_label && (
+                  <p className="text-[9px] text-white/80 tabular-nums">
+                    {item.measured_label}: <strong className="text-white">{item.measured_value}</strong>{' '}
+                    <span className="text-white/55">(expected {item.expected_range})</span>
+                  </p>
+                )}
+                {item.correction && (
+                  <p className="text-[9.5px] text-emerald-200/90 leading-snug">
+                    Fix: {item.correction}
+                  </p>
+                )}
+              </div>
+            );
+          })
         )}
       </div>
 

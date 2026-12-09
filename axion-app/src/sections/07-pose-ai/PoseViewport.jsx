@@ -17,6 +17,8 @@ export default function PoseViewport({
   viewportError,
   flags,
   onToggleFlag,
+  stats,
+  isPresentation = false,
 }) {
   const showAnnotatedImg =
     cameraActive && activeMode === 'browser' && Boolean(annotatedFrame);
@@ -26,10 +28,22 @@ export default function PoseViewport({
     cameraActive && activeMode === 'browser' && !annotatedFrame;
 
   const isUnsupported = currentExercise && currentExercise.supported === false;
+  const guidance = currentExercise?.camera_guidance;
+  const missingList = Array.isArray(stats?.missing_parts) ? stats.missing_parts : [];
+  const activeErrs = Array.isArray(stats?.active_errors) ? stats.active_errors : [];
+  const liveGuidanceText =
+    stats?.camera_guidance ||
+    (missingList.length > 0
+      ? `Missing ${missingList.join(', ')} — step back to fit required joints.`
+      : 'Ensure full-body head-to-toe visibility');
 
   return (
-    <div className="glass-card-main rounded-[22px] p-2.5 space-y-2">
-      <div className="pose-viewport">
+    <div
+      className={`glass-card-main rounded-[22px] p-2.5 flex flex-col gap-2 ${
+        isPresentation ? 'flex-1 min-h-0 h-full' : ''
+      }`}
+    >
+      <div className={`pose-viewport ${isPresentation ? 'flex-1 min-h-0' : ''}`}>
         {/* Raw browser webcam element (used as capture source; visible only until first annotated frame arrives) */}
         <video
           ref={videoRef}
@@ -70,40 +84,70 @@ export default function PoseViewport({
           />
         )}
 
-        {/* Idle Placeholder when Camera is off */}
+        {/* Live Stage & Active Correction Overlay on Camera */}
+        {cameraActive && hasBackendFrame && poseDetected && (
+          <div className="absolute top-2.5 right-2.5 z-30 flex flex-col items-end gap-1 pointer-events-none">
+            <span className="px-2.5 py-0.5 rounded-full bg-[#0B1622]/85 border border-white/20 text-[10px] font-extrabold text-white tracking-wider uppercase backdrop-blur-md">
+              {stats?.stage || 'TRACKING'}
+            </span>
+            {activeErrs.length > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-[#FF6A1A]/90 text-[10px] font-bold text-white shadow">
+                ⚠ {activeErrs[0].title || activeErrs[0].stage}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Idle Placeholder with Adaptive Camera Guidance when Camera is off */}
         {!cameraActive && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-4 bg-[#060d14]/90">
             <div className="w-11 h-11 rounded-full glass-subcard flex items-center justify-center text-lg mb-2">
               🎥
             </div>
-            <p className="text-[11.5px] font-bold text-white">
+            <p className="text-[12px] font-bold text-white">
               {isUnsupported
                 ? 'Exercise config invalid or unsupported'
                 : currentExercise
                 ? `Ready: ${currentExercise.name}`
                 : 'Waiting for backend exercise catalog...'}
             </p>
-            <p className="text-[10px] text-white/65 mt-1 max-w-[240px]">
-              {currentExercise?.description ||
+            <p className="text-[10.5px] text-white/70 mt-1 max-w-[320px]">
+              {guidance?.tip ||
+                currentExercise?.description ||
                 'Stand 1.5–2.5m from camera for full-body head-to-toe detection.'}
             </p>
+            {guidance && (
+              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 max-w-[340px]">
+                <span className="px-2 py-0.5 rounded-full bg-[#FF6A1A]/20 border border-[#FF6A1A]/45 text-[9.5px] font-semibold text-[#FF6A1A]">
+                  {guidance.preferred_view}
+                </span>
+                {(guidance.required_parts || []).map((part) => (
+                  <span
+                    key={part}
+                    className="px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-[9.5px] text-white/80"
+                  >
+                    {part}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Real pose_detected === false Warning Overlay */}
-        {cameraActive && hasBackendFrame && !poseDetected && (
+        {/* Real pose_detected === false / Incomplete Body Warning Overlay */}
+        {cameraActive && hasBackendFrame && (!poseDetected || stats?.pose_incomplete) && (
           <div
             id="pose-not-detected-banner"
-            className="absolute inset-x-2 bottom-2 z-30 rounded-xl bg-[#0B1622]/90 border border-[#FF6A1A]/70 px-3 py-2 flex items-center gap-2 text-left"
+            className="absolute inset-x-2.5 bottom-2.5 z-30 rounded-xl bg-[#0B1622]/92 border border-[#FF6A1A]/75 px-3 py-2 flex items-center gap-2.5 text-left backdrop-blur-md"
           >
             <span className="text-base">🧍</span>
-            <div>
+            <div className="min-w-0">
               <p className="text-[10.5px] font-extrabold text-[#FF6A1A]">
-                Step back — body not in frame
+                {missingList.length > 0
+                  ? `Body incomplete: ${missingList.join(', ')}`
+                  : 'Step back — body not in frame'}
               </p>
-              <p className="text-[9.5px] text-white/75">
-                Ensure full-body head-to-toe visibility
-              </p>
+              <p className="text-[9.5px] text-white/80 truncate">{liveGuidanceText}</p>
             </div>
           </div>
         )}

@@ -2,27 +2,65 @@ import { useMemo, useRef, useState } from 'react';
 import { useAxion } from '../../context/AxionContext';
 import { DEMO_VIDEOS } from '../../data/poseExercises';
 import { poseApi, resolveBackendUrl } from '../../services/api';
+import PoseVideoReport, { IssueCard } from './PoseVideoReport';
+import { formatTimestampMMSS, normalizeIssueDetail } from './videoReportUtils';
 
-export default function PoseVideoReview({ selectedId, engineMode, currentExercise }) {
+export default function PoseVideoReview({
+  selectedId,
+  engineMode,
+  currentExercise,
+  persistedResult,
+  setPersistedResult,
+  persistedSource,
+  setPersistedSource,
+  compact = false,
+}) {
   const { showToast, playPoseAudioFile, prependAnalyticsSession } = useAxion();
   const [selectedFile, setSelectedFile] = useState(null);
+  const [localSourceLabel, setLocalSourceLabel] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [result, setResult] = useState(null);
+  const [localResult, setLocalResult] = useState(null);
   const [activeTab, setActiveTab] = useState('summary');
+  const [repFilter, setRepFilter] = useState('all'); // 'all' | 'clean' | 'imperfect' | 'incomplete'
+  const [selectedRepIdx, setSelectedRepIdx] = useState(0);
   const [savingReps, setSavingReps] = useState(false);
+
+  const result = persistedResult !== undefined ? persistedResult : localResult;
+  const sourceLabel = persistedSource !== undefined ? persistedSource : localSourceLabel;
 
   const videoPlayerRef = useRef(null);
 
-  const errorSummary = useMemo(() => {
-    if (!result?.details) return [];
-    const counts = {};
-    for (const d of result.details) {
-      const key = d.stage || 'Form issue';
-      counts[key] = (counts[key] || 0) + 1;
-    }
-    return Object.entries(counts);
+  const repRecords = useMemo(
+    () => (Array.isArray(result?.rep_records) ? result.rep_records : []),
+    [result]
+  );
+
+  const filteredReps = useMemo(() => {
+    if (repFilter === 'all') return repRecords;
+    return repRecords.filter((r) => r.status === repFilter);
+  }, [repRecords, repFilter]);
+
+  const activeRep = filteredReps[selectedRepIdx] || filteredReps[0] || null;
+
+  const normalizedIssues = useMemo(() => {
+    if (!Array.isArray(result?.details)) return [];
+    return result.details.map((d, idx) => normalizeIssueDetail(d, idx));
   }, [result]);
+
+  const exerciseLabel = useMemo(() => {
+    if (!result?.type) return currentExercise?.name || selectedId;
+    return result.type
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  }, [result, currentExercise, selectedId]);
+
+  function updateResult(data, label) {
+    if (setPersistedResult) setPersistedResult(data);
+    else setLocalResult(data);
+    if (setPersistedSource) setPersistedSource(label);
+    else setLocalSourceLabel(label);
+  }
 
   async function analyzeFile(file) {
     if (!file) return;
@@ -32,7 +70,9 @@ export default function PoseVideoReview({ selectedId, engineMode, currentExercis
     }
     setSelectedFile(file);
     setErrorMsg('');
-    setResult(null);
+    updateResult(null, '');
+    setSelectedRepIdx(0);
+    setRepFilter('all');
     setIsProcessing(true);
 
     try {
@@ -41,9 +81,13 @@ export default function PoseVideoReview({ selectedId, engineMode, currentExercis
         engine: engineMode,
         file,
       });
-      setResult(data);
+      updateResult(data, file.name);
       setActiveTab('summary');
-      showToast(`Analyzed ${file.name} (${data.total_reps} reps)`);
+      showToast(
+        `Analyzed ${file.name} (${
+          data.type === 'plank' ? `${data.hold_sec ?? 0}s hold` : `${data.total_reps} reps`
+        })`
+      );
     } catch (err) {
       setErrorMsg(err.message || 'Video analysis failed.');
     } finally {
@@ -53,7 +97,10 @@ export default function PoseVideoReview({ selectedId, engineMode, currentExercis
 
   async function runDemo(demoItem) {
     setErrorMsg('');
-    setResult(null);
+    setSelectedFile(null);
+    updateResult(null, '');
+    setSelectedRepIdx(0);
+    setRepFilter('all');
     setIsProcessing(true);
     try {
       const data = await poseApi.analyzeDemo({
@@ -61,7 +108,7 @@ export default function PoseVideoReview({ selectedId, engineMode, currentExercis
         type: demoItem.type,
         engine: engineMode,
       });
-      setResult(data);
+      updateResult(data, demoItem.demo);
       setActiveTab('summary');
       showToast(`Demo analyzed: ${demoItem.label}`);
     } catch (err) {
@@ -76,18 +123,27 @@ export default function PoseVideoReview({ selectedId, engineMode, currentExercis
     setTimeout(() => {
       const vid = videoPlayerRef.current;
       if (vid) {
-        vid.currentTime = Number(sec) || 0;
+        vid.currentTime = Math.max(0, Number(sec) || 0);
         vid.play().catch(() => {});
       }
-    }, 80);
+    }, 90);
+  }
+
+  function inspectRepFromSummary(repIdx) {
+    setRepFilter('all');
+    setSelectedRepIdx(repIdx);
+    setActiveTab('reps');
   }
 
   async function saveAnalyzedReps() {
-    if (!result || Number(result.total_reps || 0) <= 0) return;
+    const count =
+      result?.type === 'plank'
+        ? Math.round(Number(result.hold_sec || 0))
+        : Number(result?.total_reps || 0);
+    if (!result || count <= 0) return;
     setSavingReps(true);
     setErrorMsg('');
     try {
-      const count = Number(result.total_reps);
       const errors = Array.isArray(result.details) ? result.details.length : 0;
       const saved = await poseApi.recordStats({
         exercise: result.type,
@@ -102,10 +158,12 @@ export default function PoseVideoReview({ selectedId, engineMode, currentExercis
       }
       prependAnalyticsSession({
         title: `Pose Video • ${result.type.replace(/_/g, ' ')}`,
-        subtitle: `${count} reps • ${result.form_score}% Form (${errors} issues)`,
+        subtitle: `${count} ${result.type === 'plank' ? 'sec' : 'reps'} • ${
+          result.form_score
+        }% Form (${errors} issues)`,
         targetScreen: 7,
       });
-      showToast(`Saved ${count} analyzed reps to History!`);
+      showToast(`Saved ${count} ${result.type === 'plank' ? 'sec' : 'reps'} to History!`);
     } catch (err) {
       setErrorMsg(err.message || 'Failed to record analyzed workout.');
     } finally {
@@ -121,192 +179,386 @@ export default function PoseVideoReview({ selectedId, engineMode, currentExercis
   }
 
   const isUnsupported = currentExercise && currentExercise.supported === false;
+  const saveCount =
+    result?.type === 'plank'
+      ? Math.round(Number(result?.hold_sec || 0))
+      : Number(result?.total_reps || 0);
 
   return (
-    <div className="glass-subcard rounded-[22px] p-3 space-y-2">
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] font-bold text-white">Video Upload &amp; Form Review</span>
-        <span id="video-review-status" className="text-[9.5px] font-semibold text-[#FF6A1A]">
-          {isProcessing ? 'Analyzing...' : 'Real Backend'}
-        </span>
-      </div>
-
-      {/* Upload Input */}
-      <label className="block py-1.5 px-2.5 rounded-xl bg-white/8 border border-dashed border-white/25 text-[10px] font-semibold text-white/85 text-center cursor-pointer hover:border-[#FF6A1A]">
-        {selectedFile ? `📁 ${selectedFile.name}` : '📁 Upload MP4 / MOV / AVI for AI Analysis'}
-        <input
-          id="pose-video-input"
-          type="file"
-          accept="video/*"
-          disabled={isProcessing || isUnsupported}
-          onChange={handleFileInputChange}
-          className="hidden"
-        />
-      </label>
-
-      {/* 1-Click Backend Demo Video Buttons */}
-      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-        {DEMO_VIDEOS.map((d) => (
-          <button
-            key={d.demo}
-            type="button"
-            disabled={isProcessing}
-            onClick={() => runDemo(d)}
-            className="px-2.5 py-1 rounded-full bg-[#FF6A1A]/15 border border-[#FF6A1A]/45 text-[9.5px] font-bold text-[#FF6A1A] whitespace-nowrap disabled:opacity-45"
+    <div className="glass-subcard rounded-[24px] p-3.5 sm:p-4 space-y-3">
+      {/* Compact Upload & Demo Launcher Header */}
+      <div className={`flex ${compact ? 'flex-col items-stretch' : 'flex-col sm:flex-row sm:items-center'} justify-between gap-2`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[12px] font-extrabold text-white">
+            Video Upload &amp; AI Form Review
+          </span>
+          <span
+            id="video-review-status"
+            className="px-2 py-0.5 rounded-full bg-[#FF6A1A]/15 text-[9.5px] font-bold text-[#FF6A1A] flex-shrink-0"
           >
-            Demo: {d.label.replace(' Demo', '')}
-          </button>
-        ))}
+            {isProcessing ? 'Analyzing...' : 'Real Backend'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <label className="py-1.5 px-3 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-[10px] font-bold text-white cursor-pointer transition">
+            {selectedFile ? `📁 ${selectedFile.name}` : '📁 Upload Video'}
+            <input
+              id="pose-video-input"
+              type="file"
+              accept="video/*"
+              disabled={isProcessing || isUnsupported}
+              onChange={handleFileInputChange}
+              className="hidden"
+            />
+          </label>
+          {DEMO_VIDEOS.map((d) => (
+            <button
+              key={d.demo}
+              type="button"
+              disabled={isProcessing}
+              onClick={() => runDemo(d)}
+              className="px-2.5 py-1.5 rounded-full bg-[#FF6A1A]/15 hover:bg-[#FF6A1A]/25 border border-[#FF6A1A]/45 text-[10px] font-bold text-[#FF6A1A] whitespace-nowrap disabled:opacity-45 transition"
+            >
+              Demo: {d.label.replace(' Demo', '')}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Real Processing State */}
       {isProcessing && (
         <div
           id="video-processing-box"
-          className="bg-[#0B1622]/75 rounded-xl p-2.5 border border-[#FF6A1A]/40 flex items-center gap-2 text-[10px] text-white"
+          className="bg-[#0B1622]/80 rounded-2xl p-3.5 border border-[#FF6A1A]/45 flex items-center gap-2.5 text-[11px] text-white"
         >
           <span className="w-2.5 h-2.5 rounded-full bg-[#FF6A1A] animate-ping flex-shrink-0" />
-          <span>Running pose estimation &amp; H.264 encoding on server...</span>
+          <span>Running pose estimation, form diagnostics &amp; H.264 encoding on server...</span>
         </div>
       )}
 
       {/* Real Error Message */}
       {errorMsg && (
-        <div className="rounded-xl bg-rose-500/15 border border-rose-400/45 px-2.5 py-1.5 text-[10px] font-semibold text-rose-200">
+        <div className="rounded-2xl bg-rose-500/15 border border-rose-400/45 px-3 py-2 text-[11px] font-semibold text-rose-200">
           ⚠ {errorMsg}
         </div>
       )}
 
       {/* Real Video Analysis Results */}
       {result && (
-        <div id="video-review-results" className="space-y-2">
-          <div className="flex items-center justify-between gap-1">
-            <div className="flex items-center gap-1">
+        <div id="video-review-results" className="space-y-3.5 pt-1">
+          {/* Navigation Bar */}
+          <div className="flex items-center justify-between gap-2 flex-wrap border-b border-white/10 pb-2.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <button
                 type="button"
                 onClick={() => setActiveTab('summary')}
-                className={`px-2 py-1 rounded-full text-[9.5px] font-bold ${
-                  activeTab === 'summary' ? 'bg-[#FF6A1A] text-white' : 'glass-btn text-white/75'
+                className={`px-3 py-1.5 rounded-full text-[10.5px] font-bold transition ${
+                  activeTab === 'summary'
+                    ? 'bg-[#FF6A1A] text-white shadow'
+                    : 'glass-btn text-white/80'
                 }`}
               >
                 Summary
               </button>
+              {result.type !== 'plank' && repRecords.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('reps')}
+                  className={`px-3 py-1.5 rounded-full text-[10.5px] font-bold transition ${
+                    activeTab === 'reps'
+                      ? 'bg-[#FF6A1A] text-white shadow'
+                      : 'glass-btn text-white/80'
+                  }`}
+                >
+                  Reps ({repRecords.length})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab('snapshots')}
-                className={`px-2 py-1 rounded-full text-[9.5px] font-bold ${
-                  activeTab === 'snapshots' ? 'bg-[#FF6A1A] text-white' : 'glass-btn text-white/75'
+                className={`px-3 py-1.5 rounded-full text-[10.5px] font-bold transition ${
+                  activeTab === 'snapshots'
+                    ? 'bg-[#FF6A1A] text-white shadow'
+                    : 'glass-btn text-white/80'
                 }`}
               >
-                Errors ({result.details?.length || 0})
+                Errors ({normalizedIssues.length})
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('video')}
-                className={`px-2 py-1 rounded-full text-[9.5px] font-bold ${
-                  activeTab === 'video' ? 'bg-[#FF6A1A] text-white' : 'glass-btn text-white/75'
+                className={`px-3 py-1.5 rounded-full text-[10.5px] font-bold transition ${
+                  activeTab === 'video'
+                    ? 'bg-[#FF6A1A] text-white shadow'
+                    : 'glass-btn text-white/80'
                 }`}
               >
                 Video
               </button>
             </div>
 
-            {Number(result.total_reps) > 0 && (
+            {saveCount > 0 && (
               <button
                 type="button"
                 disabled={savingReps}
                 onClick={saveAnalyzedReps}
-                className="px-2.5 py-1 rounded-full orange-glow-btn text-[9.5px] font-extrabold text-white disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded-full orange-glow-btn text-[10.5px] font-extrabold text-white disabled:opacity-50"
               >
-                {savingReps ? 'Saving...' : `Save ${result.total_reps} ✓`}
+                {savingReps
+                  ? 'Saving...'
+                  : result.type === 'plank'
+                  ? `Save ${saveCount}s Hold ✓`
+                  : `Save ${saveCount} Reps ✓`}
               </button>
             )}
           </div>
 
+          {/* 1. SUMMARY TAB: Full AI Workout Analysis Report */}
           {activeTab === 'summary' && (
-            <div className="space-y-1.5">
-              <div className="grid grid-cols-3 gap-1 text-center bg-[#0B1622]/65 rounded-xl p-1.5">
-                <div>
-                  <p id="vid-form-score" className="text-xs font-extrabold text-[#FF6A1A]">
-                    {result.form_score}%
-                  </p>
-                  <p className="text-[9px] text-white/60">Form Score</p>
-                </div>
-                <div>
-                  <p id="vid-reps-count" className="text-xs font-extrabold text-white">
-                    {result.type === 'bicep_curl' && result.counter
-                      ? `L${result.counter.left_counter}/R${result.counter.right_counter}`
-                      : result.total_reps}
-                  </p>
-                  <p className="text-[9px] text-white/60">Reps</p>
-                </div>
-                <div>
-                  <p id="vid-duration" className="text-xs font-extrabold text-white">
-                    {result.duration_sec}s
-                  </p>
-                  <p className="text-[9px] text-white/60">
-                    {(result.engine_used || 'ai').toUpperCase()}
-                  </p>
-                </div>
+            <PoseVideoReport
+              result={result}
+              sourceName={sourceLabel}
+              exerciseLabel={exerciseLabel}
+              issues={normalizedIssues}
+              repRecords={repRecords}
+              onJumpToSecond={jumpToSecond}
+              onInspectRep={inspectRepFromSummary}
+              onOpenErrorsTab={() => setActiveTab('snapshots')}
+              compact={compact}
+            />
+          )}
+
+          {/* 2. REPS TAB: Detailed Rep-by-Rep Evidence Inspector */}
+          {activeTab === 'reps' && result.type !== 'plank' && (
+            <div id="video-rep-review" className="space-y-3">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[
+                  { id: 'all', label: `All (${repRecords.length})` },
+                  { id: 'clean', label: `Clean (${repRecords.filter((r) => r.status === 'clean').length})` },
+                  { id: 'imperfect', label: `Imperfect (${repRecords.filter((r) => r.status === 'imperfect').length})` },
+                  { id: 'incomplete', label: `Partial (${repRecords.filter((r) => r.status === 'incomplete').length})` },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      setRepFilter(f.id);
+                      setSelectedRepIdx(0);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                      repFilter === f.id ? 'bg-[#FF6A1A] text-white' : 'glass-btn text-white/75'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
               </div>
 
-              {errorSummary.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {errorSummary.map(([stage, cnt]) => (
-                    <span
-                      key={stage}
-                      className="px-2 py-0.5 rounded-full bg-[#FF6A1A]/15 border border-[#FF6A1A]/40 text-[9.5px] font-semibold text-[#FF6A1A]"
-                    >
-                      {stage}: {cnt}×
-                    </span>
+              {filteredReps.length === 0 ? (
+                <p className="text-[11px] text-white/60">No repetitions match this filter.</p>
+              ) : (
+                <div className={`grid grid-cols-1 ${compact ? '' : 'lg:grid-cols-[290px_minmax(0,1fr)]'} gap-3 items-start`}>
+                  {/* Rep List */}
+                  <div className={`grid grid-cols-2 ${compact ? '' : 'sm:grid-cols-3 lg:grid-cols-1'} gap-1.5 max-h-[380px] overflow-y-auto no-scrollbar pr-0.5`}>
+                    {filteredReps.map((rep, idx) => {
+                      const isSel =
+                        idx === selectedRepIdx || (selectedRepIdx >= filteredReps.length && idx === 0);
+                      const statusBadgeCls =
+                        rep.status === 'clean'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : rep.status === 'incomplete'
+                          ? 'bg-white/10 text-white/65'
+                          : 'bg-[#FF6A1A]/20 text-[#FF6A1A]';
+                      return (
+                        <button
+                          key={`${rep.rep_index}-${rep.end_timestamp}-${idx}`}
+                          type="button"
+                          onClick={() => setSelectedRepIdx(idx)}
+                          className={`p-2.5 rounded-2xl border text-left transition-all ${
+                            isSel
+                              ? 'bg-[#FF6A1A]/18 border-[#FF6A1A] text-white'
+                              : 'bg-[#0B1622]/75 border-white/12 text-white/85 hover:border-white/30'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[11px] font-extrabold">
+                              {rep.status === 'incomplete' ? 'Partial' : `Rep #${rep.rep_index}`} ({rep.side})
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${statusBadgeCls}`}>
+                              {rep.status === 'incomplete' ? 'Partial' : rep.status}
+                            </span>
+                          </div>
+                          <div className="text-[9.5px] text-white/65 tabular-nums mt-1 flex items-center justify-between">
+                            <span>
+                              {formatTimestampMMSS(rep.start_timestamp)} → {formatTimestampMMSS(rep.end_timestamp)}
+                            </span>
+                            <span>{rep.completed ? `${rep.quality_score}/100` : 'No score'}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Large Detailed Selected Rep View */}
+                  {activeRep && (
+                    <div className="rounded-[20px] bg-[#0B1622]/85 border border-white/14 p-3.5 space-y-3">
+                      <div className="flex items-start justify-between gap-2 flex-wrap">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h4 className="text-[14px] font-extrabold text-white">
+                              {activeRep.status === 'incomplete'
+                                ? `Partial Attempt (${activeRep.side})`
+                                : `Repetition #${activeRep.rep_index} (${activeRep.side})`}
+                            </h4>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase ${
+                                activeRep.status === 'clean'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : activeRep.status === 'incomplete'
+                                  ? 'bg-white/10 text-white/70'
+                                  : 'bg-[#FF6A1A]/20 text-[#FF6A1A]'
+                              }`}
+                            >
+                              {activeRep.status === 'incomplete' ? 'Partial' : activeRep.status}
+                            </span>
+                          </div>
+                          <p className="text-[10.5px] text-white/65 tabular-nums mt-0.5">
+                            Window: {formatTimestampMMSS(activeRep.start_timestamp)} –{' '}
+                            {formatTimestampMMSS(activeRep.end_timestamp)} ({activeRep.duration_sec}s) • Quality{' '}
+                            {activeRep.completed ? `${activeRep.quality_score}/100` : 'N/A'} • Landmark Conf.{' '}
+                            {Math.round((activeRep.confidence || 0) * 100)}%
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => jumpToSecond(activeRep.start_timestamp)}
+                          className="px-3 py-1.5 rounded-full bg-[#FF6A1A] text-[10.5px] font-extrabold text-white shadow flex-shrink-0"
+                        >
+                          Play Rep ›
+                        </button>
+                      </div>
+
+                      {activeRep.snapshot && (
+                        <img
+                          src={resolveBackendUrl(activeRep.snapshot)}
+                          alt={`Repetition ${activeRep.rep_index} posture snapshot`}
+                          className="w-full max-h-[260px] object-contain rounded-xl bg-black/70 border border-white/10"
+                        />
+                      )}
+
+                      {activeRep.measurements && Object.keys(activeRep.measurements).length > 0 && (
+                        <div className={`grid grid-cols-2 ${compact ? '' : 'sm:grid-cols-4'} gap-1.5`}>
+                          {Object.entries(activeRep.measurements)
+                            .filter(([, v]) => v !== null && v !== undefined)
+                            .map(([k, v]) => (
+                              <div
+                                key={k}
+                                className="rounded-xl bg-white/6 border border-white/10 px-2.5 py-1.5"
+                              >
+                                <p className="text-[8.5px] uppercase text-white/50 font-semibold">
+                                  {k.replace(/_/g, ' ')}
+                                </p>
+                                <p className="text-[11.5px] font-extrabold text-white tabular-nums">
+                                  {String(v)}
+                                </p>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+
+                      {activeRep.errors && activeRep.errors.length > 0 ? (
+                        <div className="space-y-1.5">
+                          {activeRep.errors.map((err, eIdx) => (
+                            <div
+                              key={`${err.code}-${eIdx}`}
+                              className="rounded-xl bg-[#FF6A1A]/12 border border-[#FF6A1A]/40 p-2.5 space-y-1 text-[10.5px]"
+                            >
+                              <p className="font-extrabold text-[#FF6A1A]">⚠ {err.title || err.label}</p>
+                              {err.measured_label && (
+                                <p className="text-white/85 tabular-nums">
+                                  {err.measured_label}: <strong>{err.measured_value}</strong>{' '}
+                                  <span className="text-white/55">(expected {err.expected_range})</span>
+                                </p>
+                              )}
+                              {err.correction && (
+                                <p className="text-emerald-200">Fix: {err.correction}</p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : activeRep.completed ? (
+                        <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/30 p-2.5 text-[10.5px] text-emerald-300 font-semibold">
+                          ✓ Clean repetition — all measured joints remained within expected ranges.
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3. ERRORS TAB: Spacious Issue Cards Gallery */}
+          {activeTab === 'snapshots' && (
+            <div id="video-snapshots-row" className="space-y-3">
+              {normalizedIssues.length === 0 ? (
+                <div className="rounded-2xl bg-emerald-500/10 border border-emerald-400/30 p-4 text-[11.5px] text-emerald-300 font-semibold">
+                  ✓ Clean form! No error frames were captured during this video.
+                </div>
+              ) : (
+                <div className={`grid grid-cols-1 ${compact ? '' : 'md:grid-cols-2'} gap-3`}>
+                  {normalizedIssues.map((issue) => (
+                    <IssueCard
+                      key={issue.id}
+                      issue={issue}
+                      onJumpToSecond={jumpToSecond}
+                      compact={compact}
+                    />
                   ))}
                 </div>
               )}
             </div>
           )}
 
-          {activeTab === 'snapshots' && (
-            <div id="video-snapshots-row" className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-              {!result.details || result.details.length === 0 ? (
-                <p className="text-[10px] text-emerald-300 font-semibold">
-                  ✓ Clean form! No error frames captured.
-                </p>
-              ) : (
-                result.details.map((d, idx) => (
-                  <button
-                    key={`${d.stage}-${d.timestamp}-${idx}`}
-                    type="button"
-                    onClick={() => jumpToSecond(d.timestamp)}
-                    className="w-[104px] rounded-xl bg-[#0B1622]/80 border border-[#FF6A1A]/45 overflow-hidden text-left flex-shrink-0 hover:border-[#FF6A1A]"
-                  >
-                    {d.frame && (
-                      <img
-                        src={resolveBackendUrl(d.frame)}
-                        alt={d.stage || 'Error frame'}
-                        className="w-full h-[64px] object-cover"
-                      />
-                    )}
-                    <div className="p-1.5">
-                      <p className="text-[9.5px] font-bold text-[#FF6A1A] truncate">
-                        {d.stage || 'Form error'}
-                      </p>
-                      <p className="text-[9px] text-white/65 tabular-nums">{d.timestamp}s • Jump ›</p>
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
-          )}
-
+          {/* 4. VIDEO TAB: Annotated Playback + Timestamp Jump Chips */}
           {activeTab === 'video' && result.video_url && (
-            <div className="rounded-xl overflow-hidden bg-black border border-white/15">
-              <video
-                ref={videoPlayerRef}
-                controls
-                playsInline
-                src={resolveBackendUrl(result.video_url)}
-                className="w-full aspect-video object-contain"
-              />
+            <div className="space-y-2.5">
+              <div className="rounded-2xl overflow-hidden bg-black border border-white/15">
+                <video
+                  ref={videoPlayerRef}
+                  controls
+                  playsInline
+                  src={resolveBackendUrl(result.video_url)}
+                  className="w-full max-h-[460px] aspect-video object-contain"
+                />
+              </div>
+
+              {(normalizedIssues.length > 0 || repRecords.length > 0) && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold text-white/60 mr-1">Jump to:</span>
+                  {normalizedIssues.map((iss) => (
+                    <button
+                      key={`jump-${iss.id}`}
+                      type="button"
+                      onClick={() => jumpToSecond(iss.timestampSec)}
+                      className="px-2.5 py-1 rounded-full bg-[#FF6A1A]/15 border border-[#FF6A1A]/45 text-[9.5px] font-bold text-[#FF6A1A]"
+                    >
+                      ⚠ {iss.timestampLabel} {iss.title}
+                    </button>
+                  ))}
+                  {repRecords.slice(0, 10).map((rep, idx) => (
+                    <button
+                      key={`jump-rep-${rep.rep_index}-${idx}`}
+                      type="button"
+                      onClick={() => jumpToSecond(rep.start_timestamp)}
+                      className="px-2.5 py-1 rounded-full glass-btn text-[9.5px] font-semibold text-white/85"
+                    >
+                      {rep.status === 'incomplete' ? 'Partial' : `Rep #${rep.rep_index}`} ({formatTimestampMMSS(rep.start_timestamp)})
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

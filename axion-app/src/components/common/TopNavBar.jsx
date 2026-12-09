@@ -11,7 +11,11 @@ const SCREENS = [
 ];
 
 export default function TopNavBar() {
-  const { activeScreen, setActiveScreen } = useAxion();
+  const { activeScreen, setActiveScreen, viewMode } = useAxion();
+
+  if (viewMode === 'presentation') {
+    return null;
+  }
 
   return (
     <nav aria-label="Screen Navigation" className="top-nav-bar">

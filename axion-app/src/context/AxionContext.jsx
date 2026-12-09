@@ -4,9 +4,24 @@ import { normalizeBackendExercise } from '../data/poseExercises';
 import { poseApi, resolveBackendUrl } from '../services/api';
 
 const AxionContext = createContext(null);
+const VIEW_MODE_KEY = 'axion_view_mode';
+
+function getInitialViewMode() {
+  if (typeof window === 'undefined') return 'desktop';
+  if (window.innerWidth < 768) return 'mobile';
+  try {
+    const saved = window.localStorage.getItem(VIEW_MODE_KEY);
+    if (saved === 'desktop' || saved === 'mobile') return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'desktop';
+}
 
 export function AxionProvider({ children }) {
   const [activeScreen, setActiveScreen] = useState(2);
+  const [viewMode, setViewMode] = useState(getInitialViewMode);
+  const lastStandardModeRef = useRef(viewMode === 'mobile' ? 'mobile' : 'desktop');
 
   // Toast state
   const [toastMsg, setToastMsg] = useState('Notification');
@@ -66,6 +81,58 @@ export function AxionProvider({ children }) {
     refreshExercises();
     return () => clearTimeout(toastTimerRef.current);
   }, [refreshExercises]);
+
+  // Sync browser Fullscreen API exit (e.g. Escape key) back to prior presentation mode
+  useEffect(() => {
+    function handleFullscreenChange() {
+      if (!document.fullscreenElement) {
+        setViewMode((cur) => {
+          if (cur === 'presentation') {
+            return lastStandardModeRef.current || 'desktop';
+          }
+          return cur;
+        });
+      }
+    }
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  const switchViewMode = useCallback(
+    async (nextMode) => {
+      if (nextMode === 'presentation') {
+        lastStandardModeRef.current = viewMode === 'mobile' ? 'mobile' : 'desktop';
+        setActiveScreen(7);
+        setViewMode('presentation');
+        try {
+          const el = document.documentElement;
+          if (!document.fullscreenElement && el?.requestFullscreen) {
+            await el.requestFullscreen();
+          }
+        } catch {
+          showToast('Fullscreen permission declined — press F11 or allow fullscreen');
+        }
+        return;
+      }
+
+      const target = nextMode === 'mobile' ? 'mobile' : 'desktop';
+      lastStandardModeRef.current = target;
+      try {
+        window.localStorage.setItem(VIEW_MODE_KEY, target);
+      } catch {
+        // Ignore storage errors
+      }
+      if (document.fullscreenElement && document.exitFullscreen) {
+        try {
+          await document.exitFullscreen();
+        } catch {
+          // Ignore exit errors
+        }
+      }
+      setViewMode(target);
+    },
+    [viewMode, showToast]
+  );
 
   const playPoseAudioFile = useCallback(
     (file) => {
@@ -148,6 +215,8 @@ export function AxionProvider({ children }) {
   const value = {
     activeScreen,
     setActiveScreen,
+    viewMode,
+    switchViewMode,
     toastMsg,
     toastVisible,
     showToast,

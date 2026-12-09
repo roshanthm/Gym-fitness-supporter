@@ -149,6 +149,13 @@ export const poseApi = {
     });
   },
 
+  closeRealtime: (sessionId) => {
+    const params = new URLSearchParams({ session_id: sessionId });
+    return apiRequest(`/api/realtime/close?${params.toString()}`, {
+      method: 'POST',
+    });
+  },
+
   getRealtimeStatus: ({ type, sessionId, engine = 'auto' }) => {
     const params = new URLSearchParams({
       type,

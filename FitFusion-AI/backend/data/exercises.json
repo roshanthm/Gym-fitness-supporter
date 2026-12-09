@@ -76,7 +76,7 @@
       "name_zh": "弯举",
       "name_en": "Bicep Curl",
       "down_angle": 130,
-      "up_angle": 75,
+      "up_angle": 105,
       "angle_direction": "decreasing",
       "keypoints": {
         "left": [

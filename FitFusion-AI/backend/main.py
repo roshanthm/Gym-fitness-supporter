@@ -69,7 +69,7 @@ class CustomExerciseRequest(BaseModel):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "FitFusion AI"}
+    return processor.get_health_info()
 
 
 @app.get("/api/exercises")
@@ -113,6 +113,11 @@ def realtime_reset(
     engine: str = Query("auto"),
 ):
     return processor.reset_session(session_id=session_id, exercise_type=type, engine_mode=engine)
+
+
+@app.post("/api/realtime/close")
+def realtime_close(session_id: str = Query("default")):
+    return processor.close_session(session_id=session_id)
 
 
 @app.get("/api/realtime/status")
