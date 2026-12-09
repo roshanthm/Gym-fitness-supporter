@@ -422,6 +422,13 @@ button {
     border-radius: 32px;
   }
 
+  .axion-shell[data-view-mode='desktop'] #phone-4.phone-frame {
+    width: min(100%, 1240px);
+    height: auto;
+    min-height: min(84vh, 800px);
+    max-height: none;
+  }
+
   .axion-shell[data-view-mode='desktop'] #phone-7.phone-frame {
     width: min(100%, 1440px);
     height: auto;

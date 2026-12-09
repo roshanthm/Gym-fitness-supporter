@@ -1,10 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { INITIAL_SESSIONS } from '../data/analyticsData';
 import { normalizeBackendExercise } from '../data/poseExercises';
+import { WORKOUT_PLANS } from '../data/workoutsData';
 import { poseApi, resolveBackendUrl } from '../services/api';
 
 const AxionContext = createContext(null);
 const VIEW_MODE_KEY = 'axion_view_mode';
+const ACTIVE_WORKOUT_KEY = 'axion_active_workout_v1';
+const WORKOUT_HISTORY_KEY = 'axion_guided_workout_history_v1';
 
 function getInitialViewMode() {
   if (typeof window === 'undefined') return 'desktop';
@@ -16,6 +19,133 @@ function getInitialViewMode() {
     // Ignore storage errors
   }
   return 'desktop';
+}
+
+export function resolveCompatibleEngine(exerciseObj, preferredEngine = 'auto') {
+  if (!exerciseObj) return 'auto';
+  if (preferredEngine === 'hybrid' && !exerciseObj.has_form_correction) {
+    return 'auto';
+  }
+  if (preferredEngine === 'rtmpose' && !exerciseObj.supports_rtmpose) {
+    return 'auto';
+  }
+  return preferredEngine || 'auto';
+}
+
+function loadInitialActiveWorkout() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_WORKOUT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.exercises)) {
+      return null;
+    }
+    if (parsed.status === 'in_progress') {
+      if (parsed.phase === 'tracking') {
+        parsed.phase = 'ready';
+      } else if (
+        parsed.phase === 'rest' &&
+        parsed.restEndsAtMs &&
+        parsed.restEndsAtMs <= Date.now()
+      ) {
+        parsed.phase = 'ready';
+        parsed.restEndsAtMs = null;
+        parsed.restTotalSec = 0;
+      }
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function loadInitialWorkoutHistory() {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(WORKOUT_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function computeWorkoutDurationSec(session, nowMs = Date.now()) {
+  if (!session || !session.startedAtMs) return 0;
+  const endMs =
+    session.status === 'summary' && session.finishedAtMs
+      ? session.finishedAtMs
+      : session.phase === 'paused' && session.pausedAtMs
+      ? session.pausedAtMs
+      : nowMs;
+  const activeMs = Math.max(0, endMs - session.startedAtMs - (session.pausedTotalMs || 0));
+  return Math.round(activeMs / 1000);
+}
+
+function buildSummaryMetrics(session, completionStatus, finishedAtMs) {
+  const exerciseResults = session.exercises.map((ex) => {
+    const setsCompleted = ex.setsLog.length;
+    const recordedReps = ex.setsLog
+      .filter((s) => s.targetType !== 'hold')
+      .reduce((acc, s) => acc + Number(s.recordedCount || 0), 0);
+    const recordedHoldSec = ex.setsLog
+      .filter((s) => s.targetType === 'hold')
+      .reduce((acc, s) => acc + Number(s.recordedCount || 0), 0);
+    const totalErrors = ex.setsLog.reduce((acc, s) => acc + Number(s.errorsCount || 0), 0);
+    const aiTrackedSets = ex.setsLog.filter((s) => s.trackingMode === 'pose_ai').length;
+    const manualSets = ex.setsLog.filter((s) => s.trackingMode === 'manual').length;
+
+    return {
+      poseId: ex.poseId,
+      name: ex.name,
+      status: ex.status,
+      targetSets: ex.sets,
+      setsCompleted,
+      targetType: ex.targetType,
+      targetValue: ex.targetValue,
+      recordedReps,
+      recordedHoldSec,
+      totalErrors,
+      aiTrackedSets,
+      manualSets,
+      setsLog: ex.setsLog,
+    };
+  });
+
+  const exercisesCompleted = exerciseResults.filter((r) => r.status === 'completed').length;
+  const exercisesSkipped = exerciseResults.filter((r) => r.status === 'skipped').length;
+  const setsTotal = exerciseResults.reduce((acc, r) => acc + r.targetSets, 0);
+  const setsCompleted = exerciseResults.reduce((acc, r) => acc + r.setsCompleted, 0);
+  const totalReps = exerciseResults.reduce((acc, r) => acc + r.recordedReps, 0);
+  const totalHoldSec = exerciseResults.reduce((acc, r) => acc + r.recordedHoldSec, 0);
+  const totalErrors = exerciseResults.reduce((acc, r) => acc + r.totalErrors, 0);
+  const durationSec = computeWorkoutDurationSec(
+    { ...session, status: 'summary', finishedAtMs },
+    finishedAtMs
+  );
+
+  return {
+    sessionId: session.sessionId,
+    planId: session.planId,
+    planName: session.planName,
+    category: session.category,
+    difficulty: session.difficulty,
+    completionStatus,
+    startedAtMs: session.startedAtMs,
+    finishedAtMs,
+    durationSec,
+    exercisesTotal: exerciseResults.length,
+    exercisesCompleted,
+    exercisesSkipped,
+    setsTotal,
+    setsCompleted,
+    totalReps,
+    totalHoldSec,
+    totalErrors,
+    exerciseResults,
+  };
 }
 
 export function AxionProvider({ children }) {
@@ -41,7 +171,7 @@ export function AxionProvider({ children }) {
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [customExerciseModalOpen, setCustomExerciseModalOpen] = useState(false);
 
-  // Shared Athlete & Dashboard State (Screens 02, 03, 05, 06, 07)
+  // Shared Athlete & Dashboard State (Screens 02, 03, 04, 05, 06, 07)
   const [userGoalSubtitle, setUserGoalSubtitle] = useState('Welcome Back!');
   const [dashRunKm, setDashRunKm] = useState('10,58');
   const [loggedKcal, setLoggedKcal] = useState(0);
@@ -53,7 +183,36 @@ export function AxionProvider({ children }) {
   const [exercisesError, setExercisesError] = useState('');
   const [backendConnected, setBackendConnected] = useState(false);
   const [selectedPoseId, setSelectedPoseId] = useState('squat');
+  const [engineMode, setEngineMode] = useState('auto'); // 'auto' | 'hybrid' | 'rtmpose'
   const [poseAudioEnabled, setPoseAudioEnabled] = useState(true);
+
+  // Real backend stats (/api/stats)
+  const [backendStats, setBackendStats] = useState(null);
+  const [statsLoading, setStatsLoading] = useState(false);
+
+  // Guided Workout Session + History
+  const [workoutSession, setWorkoutSession] = useState(loadInitialActiveWorkout);
+  const [guidedWorkoutHistory, setGuidedWorkoutHistory] = useState(loadInitialWorkoutHistory);
+  const [restRemainingSec, setRestRemainingSec] = useState(() => {
+    const initial = loadInitialActiveWorkout();
+    if (initial?.status === 'in_progress' && initial.phase === 'rest' && initial.restEndsAtMs) {
+      return Math.max(0, Math.ceil((initial.restEndsAtMs - Date.now()) / 1000));
+    }
+    return 0;
+  });
+
+  const refreshStats = useCallback(async () => {
+    setStatsLoading(true);
+    try {
+      const data = await poseApi.getStats();
+      setBackendStats(data);
+      return data;
+    } catch {
+      return null;
+    } finally {
+      setStatsLoading(false);
+    }
+  }, []);
 
   const refreshExercises = useCallback(async () => {
     setExercisesLoading(true);
@@ -79,8 +238,33 @@ export function AxionProvider({ children }) {
 
   useEffect(() => {
     refreshExercises();
+    refreshStats();
     return () => clearTimeout(toastTimerRef.current);
-  }, [refreshExercises]);
+  }, [refreshExercises, refreshStats]);
+
+  // Persist active guided workout session across refreshes / screen switches
+  useEffect(() => {
+    try {
+      if (workoutSession) {
+        window.localStorage.setItem(ACTIVE_WORKOUT_KEY, JSON.stringify(workoutSession));
+      } else {
+        window.localStorage.removeItem(ACTIVE_WORKOUT_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [workoutSession]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        WORKOUT_HISTORY_KEY,
+        JSON.stringify(guidedWorkoutHistory.slice(0, 20))
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [guidedWorkoutHistory]);
 
   // Sync browser Fullscreen API exit (e.g. Escape key) back to prior presentation mode
   useEffect(() => {
@@ -141,7 +325,6 @@ export function AxionProvider({ children }) {
         const audio = new Audio(resolveBackendUrl(`/static/audio/${file}`));
         audio.volume = 0.75;
         audio.play().catch(() => {
-          // Fallback to Web Audio beep if browser blocks media file
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
           if (!AudioCtx) return;
           const ctx = new AudioCtx();
@@ -187,14 +370,25 @@ export function AxionProvider({ children }) {
     ]);
   }, []);
 
-  const launchPoseExercise = useCallback(
+  const syncExerciseForPose = useCallback(
     (id) => {
+      const ex = poseExercises.find((e) => e.id === id) || null;
+      setEngineMode((prev) => resolveCompatibleEngine(ex, prev));
       setSelectedPoseId(id);
-      setActiveScreen(7);
-      const ex = poseExercises.find((e) => e.id === id);
-      showToast(`Pose AI: ${ex ? ex.name : id}`);
+      return ex;
     },
-    [poseExercises, showToast]
+    [poseExercises]
+  );
+
+  const launchPoseExercise = useCallback(
+    (id, options = {}) => {
+      const ex = syncExerciseForPose(id);
+      setActiveScreen(7);
+      if (!options.silentToast) {
+        showToast(`Pose AI: ${ex ? ex.name : id}`);
+      }
+    },
+    [syncExerciseForPose, showToast]
   );
 
   const addCustomExercise = useCallback(
@@ -205,12 +399,447 @@ export function AxionProvider({ children }) {
       setPoseExercises(normalized);
       setBackendConnected(true);
       setExercisesError('');
+      const created = normalized.find((e) => e.id === payload.id) || null;
+      setEngineMode((prev) => resolveCompatibleEngine(created, prev));
       setSelectedPoseId(payload.id);
       showToast(`Added custom exercise: ${payload.name}`);
       return normalized;
     },
     [showToast]
   );
+
+  // Live rest countdown timer inside context (survives navigation between Screens 04 and 07)
+  useEffect(() => {
+    if (
+      !workoutSession ||
+      workoutSession.status !== 'in_progress' ||
+      workoutSession.phase !== 'rest' ||
+      !workoutSession.restEndsAtMs
+    ) {
+      setRestRemainingSec(0);
+      return undefined;
+    }
+
+    const updateTimer = () => {
+      const rem = Math.max(0, Math.ceil((workoutSession.restEndsAtMs - Date.now()) / 1000));
+      setRestRemainingSec(rem);
+      if (rem <= 0) {
+        playPoseAudioFile('count.mp3');
+        setWorkoutSession((prev) => {
+          if (!prev || prev.status !== 'in_progress' || prev.phase !== 'rest') return prev;
+          return {
+            ...prev,
+            phase: 'ready',
+            restEndsAtMs: null,
+            restTotalSec: 0,
+          };
+        });
+      }
+    };
+
+    updateTimer();
+    const iv = setInterval(updateTimer, 250);
+    return () => clearInterval(iv);
+  }, [
+    workoutSession?.status,
+    workoutSession?.phase,
+    workoutSession?.restEndsAtMs,
+    playPoseAudioFile,
+  ]);
+
+  const finalizeWorkoutSession = useCallback(
+    (sessionObj, completionStatus) => {
+      const finishedAtMs = Date.now();
+      const summary = buildSummaryMetrics(sessionObj, completionStatus, finishedAtMs);
+      const nextSession = {
+        ...sessionObj,
+        status: 'summary',
+        completionStatus,
+        phase: 'summary',
+        finishedAtMs,
+        restEndsAtMs: null,
+        restTotalSec: 0,
+        summary,
+      };
+
+      setGuidedWorkoutHistory((prev) => [summary, ...prev].slice(0, 20));
+      if (summary.setsCompleted > 0 || completionStatus !== 'ended_early') {
+        const parts = [];
+        if (summary.totalReps > 0) parts.push(`${summary.totalReps} reps`);
+        if (summary.totalHoldSec > 0) parts.push(`${summary.totalHoldSec}s hold`);
+        const detail = parts.length > 0 ? parts.join(' + ') : `${summary.setsCompleted} sets`;
+        const statusTag =
+          completionStatus === 'ended_early'
+            ? 'Ended Early'
+            : completionStatus === 'completed_with_skips'
+            ? `${summary.exercisesCompleted}/${summary.exercisesTotal} Done`
+            : 'Completed';
+        prependAnalyticsSession({
+          title: `Workout • ${summary.planName}`,
+          subtitle: `${summary.setsCompleted}/${summary.setsTotal} sets • ${detail} • ${statusTag}`,
+          targetScreen: 4,
+        });
+      }
+
+      if (completionStatus === 'ended_early') {
+        showToast(`Workout ended early (${summary.setsCompleted} sets logged)`);
+      } else {
+        playPoseAudioFile('succeed.mp3');
+        showToast(`Workout complete: ${summary.planName}!`);
+      }
+      refreshStats();
+      return nextSession;
+    },
+    [playPoseAudioFile, prependAnalyticsSession, refreshStats, showToast]
+  );
+
+  const startGuidedWorkout = useCallback(
+    (planId) => {
+      const plan = WORKOUT_PLANS.find((p) => p.id === planId) || WORKOUT_PLANS[0];
+      if (!plan || !plan.exercises.length) return null;
+
+      const session = {
+        sessionId: `wk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        planId: plan.id,
+        planName: plan.name,
+        category: plan.category,
+        difficulty: plan.difficulty,
+        status: 'in_progress',
+        completionStatus: null,
+        phase: 'ready',
+        phaseBeforePause: null,
+        startedAtMs: Date.now(),
+        pausedAtMs: null,
+        pausedTotalMs: 0,
+        finishedAtMs: null,
+        restTotalSec: 0,
+        restEndsAtMs: null,
+        restRemainingOnPauseSec: 0,
+        currentExIdx: 0,
+        currentSetNum: 1,
+        exercises: plan.exercises.map((ex, idx) => ({
+          index: idx,
+          poseId: ex.poseId,
+          name: ex.name,
+          sets: ex.sets,
+          targetType: ex.targetType,
+          targetValue: ex.targetValue,
+          restSec: ex.restSec,
+          instructions: ex.instructions,
+          cameraView: ex.cameraView,
+          status: idx === 0 ? 'in_progress' : 'pending',
+          setsLog: [],
+        })),
+      };
+
+      setWorkoutSession(session);
+      syncExerciseForPose(plan.exercises[0].poseId);
+      showToast(`Started: ${plan.name}`);
+      return session;
+    },
+    [syncExerciseForPose, showToast]
+  );
+
+  const launchCurrentWorkoutExerciseInPoseAi = useCallback(() => {
+    if (!workoutSession || workoutSession.status !== 'in_progress') return;
+    const curEx = workoutSession.exercises[workoutSession.currentExIdx];
+    if (!curEx) return;
+
+    setWorkoutSession((prev) => {
+      if (!prev || prev.status !== 'in_progress') return prev;
+      let pausedTotalMs = prev.pausedTotalMs || 0;
+      if (prev.phase === 'paused' && prev.pausedAtMs) {
+        pausedTotalMs += Math.max(0, Date.now() - prev.pausedAtMs);
+      }
+      return {
+        ...prev,
+        phase: 'tracking',
+        phaseBeforePause: null,
+        pausedAtMs: null,
+        pausedTotalMs,
+        restEndsAtMs: null,
+        restTotalSec: 0,
+      };
+    });
+
+    launchPoseExercise(curEx.poseId);
+  }, [workoutSession, launchPoseExercise]);
+
+  const setWorkoutPhaseTracking = useCallback(() => {
+    setWorkoutSession((prev) => {
+      if (!prev || prev.status !== 'in_progress') return prev;
+      if (prev.phase === 'tracking') return prev;
+      let pausedTotalMs = prev.pausedTotalMs || 0;
+      if (prev.phase === 'paused' && prev.pausedAtMs) {
+        pausedTotalMs += Math.max(0, Date.now() - prev.pausedAtMs);
+      }
+      return {
+        ...prev,
+        phase: 'tracking',
+        phaseBeforePause: null,
+        pausedAtMs: null,
+        pausedTotalMs,
+        restEndsAtMs: null,
+        restTotalSec: 0,
+      };
+    });
+  }, []);
+
+  const completeWorkoutSet = useCallback(
+    async ({ count = 0, errors = 0, formScore = null, trackingMode = 'pose_ai' } = {}) => {
+      if (!workoutSession || workoutSession.status !== 'in_progress') return;
+      const curIdx = workoutSession.currentExIdx;
+      const curEx = workoutSession.exercises[curIdx];
+      if (!curEx) return;
+
+      const numericCount = Math.max(0, Math.round(Number(count) || 0));
+      const numericErrors = Math.max(0, Math.round(Number(errors) || 0));
+
+      const setEntry = {
+        setNum: workoutSession.currentSetNum,
+        targetType: curEx.targetType,
+        targetValue: curEx.targetValue,
+        recordedCount: numericCount,
+        errorsCount: numericErrors,
+        formScore: formScore != null ? Number(formScore) : null,
+        trackingMode,
+        completedAtMs: Date.now(),
+      };
+
+      const updatedExercises = workoutSession.exercises.map((ex, idx) => {
+        if (idx !== curIdx) return ex;
+        const nextLog = [...ex.setsLog, setEntry];
+        const doneThisExercise = workoutSession.currentSetNum >= ex.sets;
+        return {
+          ...ex,
+          setsLog: nextLog,
+          status: doneThisExercise ? 'completed' : 'in_progress',
+        };
+      });
+
+      const finishedCurrentExercise = workoutSession.currentSetNum >= curEx.sets;
+
+      // Persist measurable AI reps/hold to existing backend /api/stats/record
+      if (trackingMode === 'pose_ai' && numericCount > 0) {
+        poseApi
+          .recordStats({
+            exercise: curEx.poseId,
+            count: numericCount,
+            errors: numericErrors,
+            source: `guided_workout:${workoutSession.planId}`,
+          })
+          .then(() => refreshStats())
+          .catch(() => {});
+      }
+
+      if (!finishedCurrentExercise) {
+        const nextSetNum = workoutSession.currentSetNum + 1;
+        const restSec = Math.max(0, Number(curEx.restSec || 0));
+        const hasRest = restSec > 0;
+        playPoseAudioFile('succeed.mp3');
+        showToast(
+          hasRest
+            ? `Set ${workoutSession.currentSetNum} complete! Rest ${restSec}s`
+            : `Set ${workoutSession.currentSetNum} complete! Ready for Set ${nextSetNum}`
+        );
+        setWorkoutSession((prev) => {
+          if (!prev || prev.status !== 'in_progress') return prev;
+          return {
+            ...prev,
+            exercises: updatedExercises,
+            currentSetNum: nextSetNum,
+            phase: hasRest ? 'rest' : 'ready',
+            restTotalSec: hasRest ? restSec : 0,
+            restEndsAtMs: hasRest ? Date.now() + restSec * 1000 : null,
+          };
+        });
+        return;
+      }
+
+      // Finished final set of current exercise
+      const nextExIdx = curIdx + 1;
+      if (nextExIdx < updatedExercises.length) {
+        const finalExercises = updatedExercises.map((ex, idx) =>
+          idx === nextExIdx ? { ...ex, status: 'in_progress' } : ex
+        );
+        const nextEx = finalExercises[nextExIdx];
+        const restSec = Math.max(0, Number(curEx.restSec || 0));
+        const hasRest = restSec > 0;
+        playPoseAudioFile('succeed.mp3');
+        showToast(
+          hasRest
+            ? `${curEx.name} complete! Rest ${restSec}s before ${nextEx.name}`
+            : `${curEx.name} complete! Up next: ${nextEx.name}`
+        );
+        syncExerciseForPose(nextEx.poseId);
+        setWorkoutSession((prev) => {
+          if (!prev || prev.status !== 'in_progress') return prev;
+          return {
+            ...prev,
+            exercises: finalExercises,
+            currentExIdx: nextExIdx,
+            currentSetNum: 1,
+            phase: hasRest ? 'rest' : 'ready',
+            restTotalSec: hasRest ? restSec : 0,
+            restEndsAtMs: hasRest ? Date.now() + restSec * 1000 : null,
+          };
+        });
+        return;
+      }
+
+      // Completed final exercise of workout
+      const hasSkipped = updatedExercises.some((ex) => ex.status === 'skipped');
+      const finalState = finalizeWorkoutSession(
+        { ...workoutSession, exercises: updatedExercises },
+        hasSkipped ? 'completed_with_skips' : 'completed'
+      );
+      setWorkoutSession(finalState);
+      if (viewMode !== 'presentation') {
+        setActiveScreen(4);
+      }
+    },
+    [
+      workoutSession,
+      playPoseAudioFile,
+      showToast,
+      syncExerciseForPose,
+      finalizeWorkoutSession,
+      refreshStats,
+      viewMode,
+    ]
+  );
+
+  const skipRest = useCallback(() => {
+    setWorkoutSession((prev) => {
+      if (!prev || prev.status !== 'in_progress' || prev.phase !== 'rest') return prev;
+      return {
+        ...prev,
+        phase: 'ready',
+        restEndsAtMs: null,
+        restTotalSec: 0,
+      };
+    });
+    showToast('Rest skipped — ready when you are');
+  }, [showToast]);
+
+  const adjustRest = useCallback((deltaSec) => {
+    setWorkoutSession((prev) => {
+      if (!prev || prev.status !== 'in_progress' || prev.phase !== 'rest' || !prev.restEndsAtMs) {
+        return prev;
+      }
+      const nextEnd = Math.max(Date.now() + 1000, prev.restEndsAtMs + deltaSec * 1000);
+      const nextRem = Math.max(1, Math.ceil((nextEnd - Date.now()) / 1000));
+      return {
+        ...prev,
+        restEndsAtMs: nextEnd,
+        restTotalSec: Math.max(prev.restTotalSec || 0, nextRem),
+      };
+    });
+  }, []);
+
+  const pauseWorkout = useCallback(() => {
+    setWorkoutSession((prev) => {
+      if (!prev || prev.status !== 'in_progress' || prev.phase === 'paused') return prev;
+      const remSec =
+        prev.phase === 'rest' && prev.restEndsAtMs
+          ? Math.max(0, Math.ceil((prev.restEndsAtMs - Date.now()) / 1000))
+          : 0;
+      return {
+        ...prev,
+        phaseBeforePause: prev.phase,
+        phase: 'paused',
+        pausedAtMs: Date.now(),
+        restRemainingOnPauseSec: remSec,
+        restEndsAtMs: null,
+      };
+    });
+    showToast('Workout paused');
+  }, [showToast]);
+
+  const resumeWorkout = useCallback(() => {
+    setWorkoutSession((prev) => {
+      if (!prev || prev.status !== 'in_progress' || prev.phase !== 'paused') return prev;
+      const now = Date.now();
+      const extraPaused = prev.pausedAtMs ? Math.max(0, now - prev.pausedAtMs) : 0;
+      const targetPhase = prev.phaseBeforePause === 'rest' && prev.restRemainingOnPauseSec > 0
+        ? 'rest'
+        : 'ready';
+      return {
+        ...prev,
+        phase: targetPhase,
+        phaseBeforePause: null,
+        pausedAtMs: null,
+        pausedTotalMs: (prev.pausedTotalMs || 0) + extraPaused,
+        restEndsAtMs:
+          targetPhase === 'rest' ? now + prev.restRemainingOnPauseSec * 1000 : null,
+        restRemainingOnPauseSec: 0,
+      };
+    });
+    showToast('Workout resumed');
+  }, [showToast]);
+
+  const skipCurrentExercise = useCallback(() => {
+    if (!workoutSession || workoutSession.status !== 'in_progress') return;
+    const curIdx = workoutSession.currentExIdx;
+    const curEx = workoutSession.exercises[curIdx];
+    const updatedExercises = workoutSession.exercises.map((ex, idx) =>
+      idx === curIdx ? { ...ex, status: 'skipped' } : ex
+    );
+
+    const nextIdx = curIdx + 1;
+    if (nextIdx < updatedExercises.length) {
+      const finalExercises = updatedExercises.map((ex, idx) =>
+        idx === nextIdx ? { ...ex, status: 'in_progress' } : ex
+      );
+      const nextEx = finalExercises[nextIdx];
+      syncExerciseForPose(nextEx.poseId);
+      setWorkoutSession((prev) => {
+        if (!prev || prev.status !== 'in_progress') return prev;
+        let pausedTotalMs = prev.pausedTotalMs || 0;
+        if (prev.phase === 'paused' && prev.pausedAtMs) {
+          pausedTotalMs += Math.max(0, Date.now() - prev.pausedAtMs);
+        }
+        return {
+          ...prev,
+          exercises: finalExercises,
+          currentExIdx: nextIdx,
+          currentSetNum: 1,
+          phase: 'ready',
+          phaseBeforePause: null,
+          pausedAtMs: null,
+          pausedTotalMs,
+          restEndsAtMs: null,
+          restTotalSec: 0,
+        };
+      });
+      showToast(`Skipped ${curEx?.name || 'exercise'} → Next: ${nextEx.name}`);
+      return;
+    }
+
+    const hasAnyCompleted = updatedExercises.some((ex) => ex.status === 'completed');
+    const completionStatus = hasAnyCompleted ? 'completed_with_skips' : 'ended_early';
+    const finalState = finalizeWorkoutSession(
+      { ...workoutSession, exercises: updatedExercises },
+      completionStatus
+    );
+    setWorkoutSession(finalState);
+    if (viewMode !== 'presentation') {
+      setActiveScreen(4);
+    }
+  }, [workoutSession, syncExerciseForPose, showToast, finalizeWorkoutSession, viewMode]);
+
+  const endWorkoutEarly = useCallback(() => {
+    if (!workoutSession || workoutSession.status !== 'in_progress') return;
+    const finalState = finalizeWorkoutSession(workoutSession, 'ended_early');
+    setWorkoutSession(finalState);
+    if (viewMode !== 'presentation') {
+      setActiveScreen(4);
+    }
+  }, [workoutSession, finalizeWorkoutSession, viewMode]);
+
+  const dismissWorkoutSummary = useCallback(() => {
+    setWorkoutSession(null);
+  }, []);
 
   const value = {
     activeScreen,
@@ -239,12 +868,32 @@ export function AxionProvider({ children }) {
     refreshExercises,
     selectedPoseId,
     setSelectedPoseId,
+    engineMode,
+    setEngineMode,
     poseAudioEnabled,
     setPoseAudioEnabled,
     playPoseAudioFile,
     playPoseCue,
+    syncExerciseForPose,
     launchPoseExercise,
     addCustomExercise,
+    backendStats,
+    statsLoading,
+    refreshStats,
+    workoutSession,
+    guidedWorkoutHistory,
+    restRemainingSec,
+    startGuidedWorkout,
+    launchCurrentWorkoutExerciseInPoseAi,
+    setWorkoutPhaseTracking,
+    completeWorkoutSet,
+    skipRest,
+    adjustRest,
+    pauseWorkout,
+    resumeWorkout,
+    skipCurrentExercise,
+    endWorkoutEarly,
+    dismissWorkoutSummary,
   };
 
   return <AxionContext.Provider value={value}>{children}</AxionContext.Provider>;

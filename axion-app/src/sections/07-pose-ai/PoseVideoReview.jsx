@@ -15,7 +15,7 @@ export default function PoseVideoReview({
   setPersistedSource,
   compact = false,
 }) {
-  const { showToast, playPoseAudioFile, prependAnalyticsSession } = useAxion();
+  const { showToast, playPoseAudioFile, prependAnalyticsSession, refreshStats } = useAxion();
   const [selectedFile, setSelectedFile] = useState(null);
   const [localSourceLabel, setLocalSourceLabel] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -163,6 +163,7 @@ export default function PoseVideoReview({
         }% Form (${errors} issues)`,
         targetScreen: 7,
       });
+      refreshStats();
       showToast(`Saved ${count} ${result.type === 'plank' ? 'sec' : 'reps'} to History!`);
     } catch (err) {
       setErrorMsg(err.message || 'Failed to record analyzed workout.');

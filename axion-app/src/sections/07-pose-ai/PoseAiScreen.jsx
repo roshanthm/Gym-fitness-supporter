@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import StatusBar from '../../components/common/StatusBar';
-import { useAxion } from '../../context/AxionContext';
+import { resolveCompatibleEngine, useAxion } from '../../context/AxionContext';
 import { POSE_CATEGORIES } from '../../data/poseExercises';
 import { poseApi, getApiBaseUrl, setApiBaseUrl } from '../../services/api';
+import PoseGuidedBar from './PoseGuidedBar';
 import PoseReliabilityPanel from './PoseReliabilityPanel';
 import PoseTelemetryHud from './PoseTelemetryHud';
 import PoseVideoReview from './PoseVideoReview';
@@ -45,19 +46,27 @@ export default function PoseAiScreen() {
     exercisesError,
     backendConnected,
     refreshExercises,
+    refreshStats,
     selectedPoseId,
-    setSelectedPoseId,
+    engineMode,
+    setEngineMode,
+    syncExerciseForPose,
     setCustomExerciseModalOpen,
     poseAudioEnabled,
     setPoseAudioEnabled,
     playPoseAudioFile,
     prependAnalyticsSession,
+    workoutSession,
+    setWorkoutPhaseTracking,
+    completeWorkoutSet,
+    pauseWorkout,
+    skipCurrentExercise,
+    endWorkoutEarly,
     showToast,
   } = useAxion();
 
   const [category, setCategory] = useState('All');
   const [cameraSource, setCameraSource] = useState('browser'); // 'browser' | 'pc_stream'
-  const [engineMode, setEngineMode] = useState('auto'); // 'auto' | 'hybrid' | 'rtmpose'
 
   const [cameraActive, setCameraActive] = useState(false);
   const [activeMode, setActiveMode] = useState(null); // 'browser' | 'local' | null
@@ -91,6 +100,8 @@ export default function PoseAiScreen() {
   const consecutiveErrRef = useRef(0);
 
   const prevRepsRef = useRef(0);
+  const prevPoseIdRef = useRef(selectedPoseId);
+  const completedSetKeyRef = useRef('');
   const lastSpokenErrRef = useRef('');
   const lastSpeakAtRef = useRef(0);
 
@@ -342,6 +353,13 @@ export default function PoseAiScreen() {
     sessionIdRef.current = createSessionId();
     prevRepsRef.current = 0;
 
+    if (
+      workoutSession?.status === 'in_progress' &&
+      workoutSession.exercises?.[workoutSession.currentExIdx]?.poseId === selectedPoseId
+    ) {
+      setWorkoutPhaseTracking();
+    }
+
     if (cameraSource === 'pc_stream') {
       startLocalStream();
       return;
@@ -357,7 +375,89 @@ export default function PoseAiScreen() {
       );
       await stopPoseCamera();
     }
-  }, [cameraSource, currentExercise, startBrowserWebcam, startLocalStream, stopPoseCamera]);
+  }, [
+    cameraSource,
+    currentExercise,
+    selectedPoseId,
+    setWorkoutPhaseTracking,
+    startBrowserWebcam,
+    startLocalStream,
+    stopPoseCamera,
+    workoutSession,
+  ]);
+
+  // Keep engineMode compatible whenever exercise catalog resolves or selectedPoseId changes
+  useEffect(() => {
+    if (!currentExercise) return;
+    setEngineMode((prev) => resolveCompatibleEngine(currentExercise, prev));
+  }, [currentExercise, setEngineMode]);
+
+  // Reset local Pose AI session stats when selectedPoseId changes externally (e.g. from Workouts)
+  useEffect(() => {
+    if (prevPoseIdRef.current === selectedPoseId) return;
+    prevPoseIdRef.current = selectedPoseId;
+    stopPoseCamera();
+    sessionIdRef.current = createSessionId();
+    setViewportError('');
+    setAnnotatedFrame('');
+    setHasBackendFrame(false);
+    prevRepsRef.current = 0;
+    setStats({
+      ...EMPTY_STATS,
+      engine: currentExercise?.default_engine || 'hybrid',
+      counter: selectedPoseId === 'bicep_curl' ? { left_counter: 0, right_counter: 0 } : 0,
+    });
+  }, [selectedPoseId, currentExercise, stopPoseCamera]);
+
+  // Guided workout automatic set completion when real Pose AI count reaches target
+  useEffect(() => {
+    if (!cameraActive || !workoutSession || workoutSession.status !== 'in_progress') return;
+    if (workoutSession.phase !== 'tracking' && workoutSession.phase !== 'ready') return;
+
+    const activeEx = workoutSession.exercises?.[workoutSession.currentExIdx];
+    if (!activeEx || activeEx.poseId !== selectedPoseId) return;
+
+    const currentCount =
+      activeEx.targetType === 'hold'
+        ? Number(stats.hold_sec || 0)
+        : Number(stats.total_reps || 0);
+    if (currentCount < activeEx.targetValue) return;
+
+    const setKey = `${workoutSession.sessionId}:${workoutSession.currentExIdx}:${workoutSession.currentSetNum}`;
+    if (completedSetKeyRef.current === setKey) return;
+    completedSetKeyRef.current = setKey;
+
+    const finalCount = Math.round(currentCount);
+    const finalErrors = Number(stats.total_errors || 0);
+    const finalScore = stats.form_assessment?.insufficient_data ? null : stats.form_score;
+
+    stopPoseCamera().then(() => {
+      prevRepsRef.current = 0;
+      setStats({
+        ...EMPTY_STATS,
+        engine: currentExercise?.default_engine || 'hybrid',
+        counter: selectedPoseId === 'bicep_curl' ? { left_counter: 0, right_counter: 0 } : 0,
+      });
+      completeWorkoutSet({
+        count: finalCount,
+        errors: finalErrors,
+        formScore: finalScore,
+        trackingMode: 'pose_ai',
+      });
+    });
+  }, [
+    cameraActive,
+    completeWorkoutSet,
+    currentExercise,
+    selectedPoseId,
+    stats.form_assessment,
+    stats.form_score,
+    stats.hold_sec,
+    stats.total_errors,
+    stats.total_reps,
+    stopPoseCamera,
+    workoutSession,
+  ]);
 
   // Automatically release camera & backend stream when leaving Screen 07
   useEffect(() => {
@@ -426,7 +526,8 @@ export default function PoseAiScreen() {
     if (wasActive) {
       await stopPoseCamera();
     }
-    setSelectedPoseId(ex.id);
+    prevPoseIdRef.current = ex.id;
+    syncExerciseForPose(ex.id);
     setViewportError('');
     setAnnotatedFrame('');
     setHasBackendFrame(false);
@@ -436,12 +537,57 @@ export default function PoseAiScreen() {
       engine: ex.default_engine || 'hybrid',
       counter: ex.id === 'bicep_curl' ? { left_counter: 0, right_counter: 0 } : 0,
     });
-    if (engineMode === 'hybrid' && !ex.has_form_correction) {
-      setEngineMode('auto');
-    } else if (engineMode === 'rtmpose' && !ex.supports_rtmpose) {
-      setEngineMode('auto');
-    }
     showToast(`Pose AI: ${ex.name}`);
+  }
+
+  async function handlePauseGuided() {
+    if (cameraActive) {
+      await stopPoseCamera();
+    }
+    pauseWorkout();
+  }
+
+  async function handleFinishSetEarly(actualCount) {
+    if (cameraActive) {
+      await stopPoseCamera();
+    }
+    const finalCount = Math.max(0, Math.round(Number(actualCount) || 0));
+    const finalErrors = Number(stats.total_errors || 0);
+    const finalScore = stats.form_assessment?.insufficient_data ? null : stats.form_score;
+    await resetPoseSession(true);
+    await completeWorkoutSet({
+      count: finalCount,
+      errors: finalErrors,
+      formScore: finalScore,
+      trackingMode: 'pose_ai',
+    });
+  }
+
+  async function handleCompleteManualSet() {
+    if (cameraActive) {
+      await stopPoseCamera();
+    }
+    await resetPoseSession(true);
+    await completeWorkoutSet({
+      count: 0,
+      errors: 0,
+      formScore: null,
+      trackingMode: 'manual',
+    });
+  }
+
+  async function handleSkipGuidedExercise() {
+    if (cameraActive) {
+      await stopPoseCamera();
+    }
+    skipCurrentExercise();
+  }
+
+  async function handleEndGuidedEarly() {
+    if (cameraActive) {
+      await stopPoseCamera();
+    }
+    endWorkoutEarly();
   }
 
   async function savePoseSet() {
@@ -481,6 +627,8 @@ export default function PoseAiScreen() {
         } form errors`,
         targetScreen: 7,
       });
+
+      refreshStats();
 
       showToast(
         `Saved ${count} ${selectedPoseId === 'plank' ? 'sec' : 'reps'} (${
@@ -650,6 +798,22 @@ export default function PoseAiScreen() {
     />
   );
 
+  const guidedBarEl = (
+    <PoseGuidedBar
+      selectedPoseId={selectedPoseId}
+      currentExercise={currentExercise}
+      cameraActive={cameraActive}
+      stats={stats}
+      onStartGuidedCamera={startPoseCamera}
+      onPauseGuided={handlePauseGuided}
+      onFinishSetEarly={handleFinishSetEarly}
+      onCompleteManualSet={handleCompleteManualSet}
+      onSkipGuidedExercise={handleSkipGuidedExercise}
+      onEndGuidedEarly={handleEndGuidedEarly}
+      onBackToWorkoutRunner={() => setActiveScreen(4)}
+    />
+  );
+
   const isDesktop = viewMode === 'desktop';
   const isPresentation = viewMode === 'presentation';
 
@@ -723,6 +887,7 @@ export default function PoseAiScreen() {
             </div>
 
             {errorBanner}
+            {guidedBarEl}
 
             {presentationPane === 'video' ? (
               <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pr-0.5">
@@ -778,6 +943,7 @@ export default function PoseAiScreen() {
             </div>
 
             <div className="p-4 space-y-4 flex-1 overflow-y-auto no-scrollbar">
+              {guidedBarEl}
               <div className="grid grid-cols-1 md:grid-cols-[210px_minmax(0,1fr)_255px] lg:grid-cols-[260px_minmax(0,1fr)_330px] xl:grid-cols-[290px_minmax(0,1fr)_365px] gap-3.5 lg:gap-4 items-start">
                 {/* LEFT COLUMN: Navigation, Category Filter, Exercise Selector, Adaptive Guidance */}
                 <aside className="space-y-3 min-w-0">
@@ -900,6 +1066,7 @@ export default function PoseAiScreen() {
 
             <div className="scroll-area w-full min-w-0 px-4 mt-2 space-y-2 pb-2">
               {errorBanner}
+              {guidedBarEl}
 
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
