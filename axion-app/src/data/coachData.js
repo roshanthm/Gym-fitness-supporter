@@ -7,12 +7,12 @@ export const MODE_DESCRIPTIONS = {
 };
 
 export const BASE_SUGGESTED_QUESTIONS = [
-  'Why is my squat technique inconsistent?',
-  'Explain the mistakes in my last video analysis',
+  'What should I improve?',
+  'Why am I making these mistakes?',
+  'Which exercise should I practise?',
+  'Has my form improved?',
+  'What should I focus on in my next workout?',
   'Build a training plan based on my current workout level',
-  'What should I improve in my next session?',
-  'Help me understand my workout progress',
-  'Explain the correct technique for Bicep Curl',
 ];
 
 export const MODE_TIPS = {

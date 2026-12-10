@@ -255,6 +255,19 @@ def update_weekly_goal(req: WeeklyGoalRequest):
     return {"goals": tracker.update_weekly_goal(req.count)}
 
 
+@app.get("/api/coach/status")
+def coach_status():
+    return coach_engine.get_provider_status()
+
+
+@app.post("/api/coach/proactive")
+def coach_proactive(req: CoachSuggestionsRequest):
+    return coach_engine.generate_proactive_brief(
+        mode=req.mode,
+        client_context=req.client_context,
+    )
+
+
 @app.post("/api/coach/chat")
 def coach_chat(req: CoachChatRequest):
     return coach_engine.generate_response(

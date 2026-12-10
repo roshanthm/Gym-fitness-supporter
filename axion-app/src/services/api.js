@@ -226,6 +226,17 @@ export const poseApi = {
       },
     }),
 
+  getCoachStatus: () => apiRequest('/api/coach/status'),
+
+  getProactiveBrief: ({ mode = 'Power', clientContext = {} }) =>
+    apiRequest('/api/coach/proactive', {
+      method: 'POST',
+      body: {
+        mode,
+        client_context: clientContext,
+      },
+    }),
+
   getCoachSuggestions: ({ mode = 'Power', clientContext = {} }) =>
     apiRequest('/api/coach/suggestions', {
       method: 'POST',

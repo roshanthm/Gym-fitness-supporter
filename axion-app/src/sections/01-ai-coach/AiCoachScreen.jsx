@@ -51,6 +51,8 @@ export default function AiCoachScreen() {
   const [errorMsg, setErrorMsg] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [showQuickMenu, setShowQuickMenu] = useState(false);
+  const [coachStatus, setCoachStatus] = useState(null);
+  const [proactiveBrief, setProactiveBrief] = useState(null);
 
   const chatEndRef = useRef(null);
   const recognitionRef = useRef(null);
@@ -78,6 +80,24 @@ export default function AiCoachScreen() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    poseApi
+      .getCoachStatus()
+      .then((st) => setCoachStatus(st))
+      .catch(() => setCoachStatus(null));
+  }, [backendConnected]);
+
+  useEffect(() => {
+    if (!backendConnected) return;
+    poseApi
+      .getProactiveBrief({
+        mode: coachMode,
+        clientContext: buildClientContext(),
+      })
+      .then((brief) => setProactiveBrief(brief))
+      .catch(() => {});
+  }, [backendConnected, videoResult, latestRealtimeSnapshot, coachMode]);
 
   const contextualSuggestions = useMemo(() => {
     const list = [];
@@ -196,7 +216,10 @@ export default function AiCoachScreen() {
         actions: Array.isArray(data.actions) ? data.actions : [],
         follow_ups: Array.isArray(data.follow_ups) ? data.follow_ups : [],
         data_sources: Array.isArray(data.data_sources) ? data.data_sources : [],
-        engine: data.engine || 'axion_diagnostic_v1',
+        provider: data.provider || 'deterministic_fallback',
+        model: data.model || data.engine || 'axion_diagnostic_v2',
+        fallback_used: Boolean(data.fallback_used),
+        fallback_reason: data.fallback_reason || null,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
@@ -310,9 +333,22 @@ export default function AiCoachScreen() {
       >
         <div className="flex items-start justify-between gap-2">
           <div>
-            <span className="text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-[#FF6A1A]">
-              Axion Intelligence · {msg.mode}
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-[#FF6A1A]">
+                Axion Intelligence · {msg.mode}
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[8.5px] font-bold ${
+                  msg.provider === 'google_gemini'
+                    ? 'bg-sky-500/15 text-sky-200'
+                    : 'bg-white/10 text-white/60'
+                }`}
+              >
+                {msg.provider === 'google_gemini'
+                  ? `Gemini (${msg.model})`
+                  : 'Diagnostic Engine'}
+              </span>
+            </div>
             {msg.title && (
               <h4 className="text-[13.5px] font-extrabold text-white mt-0.5 leading-snug">
                 {msg.title}
@@ -345,24 +381,42 @@ export default function AiCoachScreen() {
         )}
 
         {Array.isArray(msg.sections) &&
-          msg.sections.map((sec, sIdx) => (
-            <div
-              key={`${sec.heading}-${sIdx}`}
-              className="rounded-xl bg-white/[0.035] border border-white/[0.08] p-2.5 space-y-1"
-            >
-              <p className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-white/55">
-                {sec.heading}
-              </p>
-              <ul className="space-y-1">
-                {(sec.items || []).map((item, itIdx) => (
-                  <li key={itIdx} className="text-[10.5px] text-white/80 leading-snug flex gap-1.5">
-                    <span className="text-[#FF6A1A] font-bold flex-shrink-0">•</span>
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          msg.sections.map((sec, sIdx) => {
+            const tag = sec.tag || '';
+            const tagClass =
+              tag === 'Observed'
+                ? 'bg-emerald-500/15 text-emerald-300'
+                : tag === 'Interpretation'
+                ? 'bg-amber-500/15 text-amber-200'
+                : tag === 'Target'
+                ? 'bg-[#FF6A1A]/20 text-[#FF6A1A]'
+                : 'bg-sky-500/15 text-sky-200';
+            return (
+              <div
+                key={`${sec.heading}-${sIdx}`}
+                className="rounded-xl bg-white/[0.035] border border-white/[0.08] p-2.5 space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-white/60">
+                    {sec.heading}
+                  </p>
+                  {tag && (
+                    <span className={`px-1.5 py-0.5 rounded text-[8.5px] font-bold ${tagClass}`}>
+                      {tag}
+                    </span>
+                  )}
+                </div>
+                <ul className="space-y-1">
+                  {(sec.items || []).map((item, itIdx) => (
+                    <li key={itIdx} className="text-[10.5px] text-white/80 leading-snug flex gap-1.5">
+                      <span className="text-[#FF6A1A] font-bold flex-shrink-0">•</span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
 
         {Array.isArray(msg.actions) && msg.actions.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -464,6 +518,20 @@ export default function AiCoachScreen() {
                     >
                       {backendConnected ? 'Telemetry Connected' : 'Backend Offline'}
                     </span>
+                    {coachStatus && (
+                      <span
+                        id="axion-provider-badge"
+                        className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider ${
+                          coachStatus.gemini_configured
+                            ? 'bg-sky-500/20 text-sky-200'
+                            : 'bg-white/10 text-white/65'
+                        }`}
+                      >
+                        {coachStatus.gemini_configured
+                          ? `Gemini (${coachStatus.model})`
+                          : 'Diagnostic Fallback'}
+                      </span>
+                    )}
                   </div>
                   <p className="text-[10.5px] text-white/60">
                     Your intelligent training companion · {MODE_DESCRIPTIONS[coachMode]}
@@ -614,6 +682,80 @@ export default function AiCoachScreen() {
                     id="axion-chat-thread"
                     className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3"
                   >
+                    {proactiveBrief && (
+                      <div
+                        id="axion-proactive-brief"
+                        className={`rounded-2xl border p-3.5 space-y-2 ${
+                          proactiveBrief.has_observation
+                            ? 'bg-[#FF6A1A]/10 border-[#FF6A1A]/40'
+                            : 'bg-white/[0.035] border-white/10'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded-full bg-[#FF6A1A] text-white text-[9px] font-extrabold uppercase tracking-wider">
+                              Proactive Insight
+                            </span>
+                            <span className="text-[11px] font-bold text-white">
+                              {proactiveBrief.source_label}
+                            </span>
+                          </div>
+                          {proactiveBrief.score_label && (
+                            <span className="text-[10.5px] font-extrabold text-[#FF6A1A] tabular-nums">
+                              {proactiveBrief.score_label} · {proactiveBrief.metric_summary}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10.5px]">
+                          <div className="rounded-xl bg-[#0B1622]/70 p-2.5">
+                            <p className="text-[9px] font-bold uppercase tracking-wider text-white/50">
+                              Most Important Issue
+                            </p>
+                            <p className="text-white/90 font-semibold mt-0.5">
+                              {proactiveBrief.priority_issue}
+                            </p>
+                          </div>
+                          <div className="rounded-xl bg-[#0B1622]/70 p-2.5">
+                            <p className="text-[9px] font-bold uppercase tracking-wider text-white/50">
+                              Improvement Priority
+                            </p>
+                            <p className="text-white/85 mt-0.5">
+                              {proactiveBrief.improvement_priority}
+                            </p>
+                          </div>
+                        </div>
+
+                        <p className="text-[10.5px] text-white/75 leading-snug">
+                          <strong className="text-white">Practice Focus:</strong>{' '}
+                          {proactiveBrief.practice_focus}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {proactiveBrief.follow_up_question && (
+                            <button
+                              id="proactive-followup-btn"
+                              type="button"
+                              onClick={() => submitPrompt(proactiveBrief.follow_up_question)}
+                              className="px-3 py-1.5 rounded-full orange-glow-btn text-[10px] font-extrabold text-white"
+                            >
+                              Ask: {proactiveBrief.follow_up_question}
+                            </button>
+                          )}
+                          {(proactiveBrief.actions || []).map((act, i) => (
+                            <button
+                              key={`${act.label}-${i}`}
+                              type="button"
+                              onClick={() => handleExecuteAction(act)}
+                              className="px-2.5 py-1.5 rounded-full glass-btn text-[10px] font-bold text-white/85"
+                            >
+                              {act.label} →
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {messages.length === 0 ? (
                       <div className="h-full flex flex-col items-center justify-center text-center px-6 py-8 space-y-2.5">
                         <div className="w-12 h-12 rounded-2xl bg-[#FF6A1A]/15 border border-[#FF6A1A]/40 flex items-center justify-center text-[#FF6A1A] font-extrabold text-lg">
@@ -799,17 +941,42 @@ export default function AiCoachScreen() {
                     <div ref={chatEndRef} />
                   </div>
                 ) : (
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                    {contextualSuggestions.slice(0, 3).map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        onClick={() => submitPrompt(q)}
-                        className="px-2.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-[9.5px] font-semibold text-white whitespace-nowrap"
+                  <div className="space-y-1.5">
+                    {proactiveBrief?.has_observation && (
+                      <div
+                        id="axion-proactive-brief"
+                        className="rounded-xl bg-[#FF6A1A]/15 border border-[#FF6A1A]/40 p-2 text-[10px] space-y-1"
                       >
-                        {q}
-                      </button>
-                    ))}
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-extrabold text-[#FF6A1A] uppercase tracking-wider text-[8.5px]">
+                            Proactive Brief · {proactiveBrief.score_label}
+                          </span>
+                          <button
+                            id="proactive-followup-btn"
+                            type="button"
+                            onClick={() => submitPrompt(proactiveBrief.follow_up_question)}
+                            className="text-[9px] font-bold text-white underline"
+                          >
+                            Explain →
+                          </button>
+                        </div>
+                        <p className="text-white/90 font-semibold truncate">
+                          {proactiveBrief.priority_issue}
+                        </p>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                      {contextualSuggestions.slice(0, 3).map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => submitPrompt(q)}
+                          className="px-2.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-[9.5px] font-semibold text-white whitespace-nowrap"
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 

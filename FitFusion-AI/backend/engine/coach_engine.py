@@ -1,8 +1,33 @@
 import json
 import os
-import re
+from pathlib import Path
 import urllib.error
 import urllib.request
+
+
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+BACKEND_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_backend_env_var(key: str, default: str = "") -> str:
+    val = os.environ.get(key)
+    if val is not None and str(val).strip():
+        return str(val).strip()
+    env_file = BACKEND_ROOT / ".env"
+    if env_file.exists():
+        try:
+            for line in env_file.read_text(encoding="utf-8").splitlines():
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#") or "=" not in stripped:
+                    continue
+                k, v = stripped.split("=", 1)
+                if k.strip() == key:
+                    cleaned = v.strip().strip('"').strip("'")
+                    if cleaned:
+                        return cleaned
+        except OSError:
+            pass
+    return default
 
 
 def _fmt_sec(sec_val) -> str:
@@ -40,8 +65,18 @@ def _detect_exercise_id(text: str, catalog_map: dict, history: list) -> str | No
         if ex_id in lower or (name_l and name_l in lower):
             return ex_id
 
-    # Multi-turn follow-up resolution from recent conversation
-    follow_up_cues = ["that", "it", "this exercise", "same exercise", "second", "first", "more detail", "fix it"]
+    follow_up_cues = [
+        "that",
+        "it",
+        "this exercise",
+        "same exercise",
+        "second",
+        "first",
+        "more detail",
+        "fix it",
+        "these mistakes",
+        "those mistakes",
+    ]
     if any(cue in lower for cue in follow_up_cues):
         for msg in reversed(history or []):
             content = str(msg.get("content", "")).lower()
@@ -54,82 +89,308 @@ def _detect_exercise_id(text: str, catalog_map: dict, history: list) -> str | No
 def _classify_intent(text: str, history: list, has_video: bool) -> str:
     lower = (text or "").lower()
 
-    if any(k in lower for k in ["video", "upload", "last analysis", "report", "mistake", "mistakes", "errors in my last", "form score"]):
-        if "video" in lower or "last analysis" in lower or "report" in lower or has_video:
+    if any(k in lower for k in ["improved", "improvement", "better than", "compared to", "has my form"]):
+        return "form_improvement_check"
+
+    if any(k in lower for k in ["which exercise", "what exercise", "practise", "practice next"]):
+        return "exercise_priority"
+
+    if any(
+        k in lower
+        for k in [
+            "video",
+            "upload",
+            "last analysis",
+            "last report",
+            "report",
+            "these mistakes",
+            "mistakes",
+            "form score",
+            "explain my last",
+        ]
+    ):
+        if "video" in lower or "last" in lower or "report" in lower or "these mistakes" in lower or has_video:
             return "video_analysis_review"
 
-    if any(k in lower for k in ["build a training plan", "training plan", "workout plan", "program", "schedule", "routine", "what workout", "recommend a workout"]):
+    if any(
+        k in lower
+        for k in [
+            "build a training plan",
+            "training plan",
+            "workout plan",
+            "program",
+            "schedule",
+            "routine",
+            "what workout",
+            "recommend a workout",
+        ]
+    ):
         return "build_training_plan"
 
-    if any(k in lower for k in ["progress", "history", "today", "this week", "stats", "consistency", "improve in my next", "next session", "skipped", "incomplete"]):
+    if any(
+        k in lower
+        for k in [
+            "progress",
+            "history",
+            "today",
+            "this week",
+            "stats",
+            "consistency",
+            "improve in my next",
+            "next session",
+            "next workout",
+            "what should i improve",
+            "skipped",
+            "incomplete",
+        ]
+    ):
         return "progress_and_next_session"
 
-    if any(k in lower for k in ["technique", "form", "inconsistent", "posture", "camera", "how do i do", "setup", "cue", "fix my"]):
+    if any(
+        k in lower
+        for k in [
+            "technique",
+            "form",
+            "inconsistent",
+            "posture",
+            "camera",
+            "how do i do",
+            "setup",
+            "cue",
+            "fix my",
+        ]
+    ):
         return "exercise_coaching"
 
-    if any(k in lower for k in ["diet", "eat", "meal", "calorie", "kcal", "nutrition", "protein", "hydrate", "hydration"]):
+    if any(k in lower for k in ["diet", "eat", "meal", "calorie", "kcal", "nutrition", "protein", "hydrate"]):
         return "nutrition_guidance"
 
-    if any(k in lower for k in ["mindset", "focus", "motivation", "pace", "breathing", "bpm", "run"]):
-        return "mindset_and_pacing"
-
-    # Follow-up question without explicit topic: continue prior turn topic
     if history:
         for msg in reversed(history):
             if msg.get("intent"):
                 return msg["intent"]
-    return "progress_and_next_session" if not _detect_exercise_id(text, {}, history) else "exercise_coaching"
+    return "progress_and_next_session"
 
 
 def _mode_framing(mode: str) -> str:
     if mode == "Mindset":
-        return "Focus on deliberate control, breathing rhythm, and repeatable cues rather than rushing volume."
+        return "Mindset focus: maintain calm breathing cadence and deliberate tempo through each repetition."
     if mode == "Balance":
-        return "Prioritize alignment quality, joint control, and sustainable consistency over intensity."
-    return "Prioritize clean execution under progressive volume and measurable target completion."
+        return "Balance focus: prioritize symmetric joint alignment and controlled range of motion over speed."
+    return "Power focus: maintain crisp execution under progressive working sets and measurable targets."
+
+
+def _plan_for_exercise(ex_id: str, workout_plans: list) -> dict | None:
+    for plan in workout_plans or []:
+        for pex in plan.get("exercises", []):
+            if pex.get("poseId") == ex_id:
+                return plan
+    return None
 
 
 class CoachEngine:
     """
-    Data-grounded Axion Intelligence reasoning engine.
-    Combines live WorkoutTracker stats, HybridProcessor catalog metadata,
-    uploaded video analysis reports, and guided workout history.
-    Optionally enhances phrasing via backend-configured GEMINI_API_KEY or OPENAI_API_KEY
-    without ever fabricating metrics or exposing credentials to the client.
+    AXION INTELLIGENCE backend reasoning engine.
+    - Integrates securely with Google Gemini API when GEMINI_API_KEY is configured on backend.
+    - Preserves a real deterministic diagnostic engine as an honest fallback when keys are absent,
+      rate-limited, timed out, or unreachable.
+    - Reads Pose AI reports, live session snapshots, WorkoutTracker stats, and guided history
+      without fabricating metrics or modifying Pose AI logic.
     """
 
     def __init__(self, processor, tracker):
         self.processor = processor
         self.tracker = tracker
 
+    def get_provider_status(self) -> dict:
+        gemini_key = _load_backend_env_var("GEMINI_API_KEY", "")
+        gemini_model = _load_backend_env_var("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+        return {
+            "provider": "google_gemini" if gemini_key else "deterministic_fallback",
+            "gemini_configured": bool(gemini_key),
+            "model": gemini_model if gemini_key else "axion_diagnostic_v2",
+            "fallback_available": True,
+        }
+
     def _build_grounding_bundle(self, client_context: dict) -> dict:
         stats = self.tracker.get_dashboard()
         catalog = self.processor.get_catalog()
         catalog_map = {item["id"]: item for item in catalog}
 
-        last_video = (client_context or {}).get("last_video_analysis") or None
-        video_source = (client_context or {}).get("last_video_source") or ""
-        last_rt = (client_context or {}).get("last_realtime_stats") or None
-        guided_history = (client_context or {}).get("guided_workout_history") or []
-        active_workout = (client_context or {}).get("active_workout") or None
-        workout_plans = (client_context or {}).get("workout_plans") or []
-        athlete_goal = (client_context or {}).get("athlete_goal") or "Not set"
-        logged_kcal = int((client_context or {}).get("logged_kcal") or 0)
-        run_km = (client_context or {}).get("run_km") or None
-
+        ctx = client_context or {}
         return {
             "stats": stats,
             "catalog": catalog,
             "catalog_map": catalog_map,
-            "last_video": last_video,
-            "video_source": video_source,
-            "last_rt": last_rt,
-            "guided_history": guided_history,
-            "active_workout": active_workout,
-            "workout_plans": workout_plans,
-            "athlete_goal": athlete_goal,
-            "logged_kcal": logged_kcal,
-            "run_km": run_km,
+            "last_video": ctx.get("last_video_analysis") or None,
+            "video_source": ctx.get("last_video_source") or "",
+            "last_rt": ctx.get("last_realtime_stats") or None,
+            "guided_history": ctx.get("guided_workout_history") or [],
+            "active_workout": ctx.get("active_workout") or None,
+            "workout_plans": ctx.get("workout_plans") or [],
+            "athlete_goal": ctx.get("athlete_goal") or "Not set",
+            "logged_kcal": int(ctx.get("logged_kcal") or 0),
+            "run_km": ctx.get("run_km") or None,
+        }
+
+    def _summarize_video_errors(self, details: list) -> tuple[dict, list, list]:
+        issue_counts = {}
+        observed_items = []
+        correction_items = []
+        seen_corr = set()
+
+        for d in details or []:
+            explain = d.get("explain") or {}
+            title = explain.get("title") or d.get("stage") or "Form deviation"
+            ts = _fmt_sec(d.get("timestamp", 0))
+            meas_label = explain.get("measured_label")
+            meas_val = explain.get("measured_value")
+            exp_range = explain.get("expected_range")
+
+            meas_str = ""
+            if meas_label and meas_val is not None:
+                meas_str = f" ({meas_label}: {meas_val}"
+                if exp_range:
+                    meas_str += f", expected {exp_range}"
+                meas_str += ")"
+
+            entry = issue_counts.setdefault(
+                title,
+                {
+                    "count": 0,
+                    "first_ts": ts,
+                    "sample_meas": meas_str,
+                    "body_part": explain.get("body_part") or "",
+                    "correction": explain.get("correction") or "",
+                },
+            )
+            entry["count"] += 1
+            if len(observed_items) < 6:
+                observed_items.append(f"[{ts}] {title}{meas_str}")
+
+            corr = explain.get("correction")
+            if corr and corr not in seen_corr:
+                seen_corr.add(corr)
+                correction_items.append(f"{title}: {corr}")
+
+        return issue_counts, observed_items, correction_items
+
+    def generate_proactive_brief(self, mode: str = "Power", client_context: dict = None) -> dict:
+        bundle = self._build_grounding_bundle(client_context or {})
+        catalog_map = bundle["catalog_map"]
+        last_video = bundle["last_video"]
+        video_source = bundle["video_source"]
+        last_rt = bundle["last_rt"]
+        workout_plans = bundle["workout_plans"]
+
+        # Prefer latest video analysis; fall back to latest live Pose AI snapshot if present
+        if last_video:
+            ex_id = str(last_video.get("type", "squat"))
+            ex_name = _clean_exercise_name(ex_id, catalog_map)
+            details = last_video.get("details") or []
+            form_score = last_video.get("form_score")
+            assessment = last_video.get("form_assessment") or {}
+            insufficient = bool(assessment.get("insufficient_data"))
+            issue_counts, _, _ = self._summarize_video_errors(details)
+
+            if ex_id == "plank":
+                hold_sec = float(last_video.get("hold_sec", 0))
+                aligned_sec = float(last_video.get("correct_hold_sec", 0))
+                metric_summary = f"{hold_sec:.1f}s hold ({aligned_sec:.1f}s aligned)"
+                compare_target = f"Aim to raise aligned plank time above {aligned_sec:.1f}s/{hold_sec:.1f}s while keeping posture events below {len(details)}."
+            else:
+                total_r = int(last_video.get("total_reps", 0))
+                clean_r = int(last_video.get("clean_reps", 0))
+                metric_summary = f"{clean_r}/{total_r} clean reps"
+                compare_target = f"Compare clean reps ({clean_r}/{total_r}) and form score ({'N/A' if insufficient else f'{form_score}/100'}) on your next {ex_name} video or set."
+
+            if issue_counts:
+                top_title, top_meta = max(issue_counts.items(), key=lambda kv: kv[1]["count"])
+                priority_issue = f"{top_title} ({top_meta['count']}x in {ex_name} clip{top_meta['sample_meas']})"
+                improvement_priority = (
+                    top_meta["correction"]
+                    or f"Stabilize {top_meta['body_part'] or 'joint alignment'} before increasing load or tempo."
+                )
+            elif insufficient:
+                priority_issue = "Insufficient pose coverage in clip"
+                improvement_priority = "Reposition camera so all required joints remain visible throughout the full movement."
+            else:
+                priority_issue = "No form deviations flagged"
+                improvement_priority = f"Maintain {ex_name} consistency and progress controlled volume."
+
+            guidance = (catalog_map.get(ex_id) or {}).get("camera_guidance") or {}
+            practice_focus = (
+                f"Rehearse {ex_name} in Pose AI ({guidance.get('preferred_view', 'recommended camera angle')}) — "
+                f"{guidance.get('tip', 'keep full range of motion controlled.')}"
+            )
+
+            rel_plan = _plan_for_exercise(ex_id, workout_plans)
+            actions = [
+                {"type": "launch_pose", "poseId": ex_id, "label": f"Practise {ex_name} in Pose AI"},
+                {"type": "navigate", "screen": 7, "label": "Review Video Report"},
+            ]
+            if rel_plan:
+                actions.append(
+                    {"type": "start_workout", "planId": rel_plan["id"], "label": f"Start {rel_plan['name']}"}
+                )
+
+            return {
+                "has_observation": True,
+                "source_type": "video_analysis",
+                "source_label": video_source or f"{ex_name} video",
+                "exercise_id": ex_id,
+                "exercise_name": ex_name,
+                "score_label": "Insufficient Data" if insufficient else f"{form_score}/100",
+                "metric_summary": metric_summary,
+                "priority_issue": priority_issue,
+                "improvement_priority": improvement_priority,
+                "practice_focus": practice_focus,
+                "measurable_target": compare_target,
+                "follow_up_question": f"Explain the mistakes in my last {ex_name} video analysis",
+                "actions": actions,
+            }
+
+        if last_rt:
+            ex_id = str(last_rt.get("exercise", "squat"))
+            ex_name = last_rt.get("exercise_name") or _clean_exercise_name(ex_id, catalog_map)
+            total_r = int(last_rt.get("total_reps", 0))
+            clean_r = int(last_rt.get("clean_reps", 0))
+            total_err = int(last_rt.get("total_errors", 0))
+            form_score = last_rt.get("form_score")
+            err_list = last_rt.get("errors") or []
+            top_err = (err_list[0].get("explain") or {}).get("title") or err_list[0].get("stage") if err_list else None
+
+            return {
+                "has_observation": True,
+                "source_type": "live_pose",
+                "source_label": f"Live Pose AI ({ex_name})",
+                "exercise_id": ex_id,
+                "exercise_name": ex_name,
+                "score_label": f"{form_score}/100" if form_score is not None else "Live",
+                "metric_summary": f"{clean_r}/{total_r} clean · {total_err} errors",
+                "priority_issue": top_err or ("Minor form deviations" if total_err > 0 else "No live errors flagged"),
+                "improvement_priority": f"Keep {ex_name} reps controlled while monitoring real-time cues.",
+                "practice_focus": f"Complete a full target set of {ex_name} and compare error count ({total_err}).",
+                "measurable_target": f"Reduce live errors below {total_err} on your next {ex_name} set.",
+                "follow_up_question": f"What should I improve in my {ex_name} form?",
+                "actions": [
+                    {"type": "launch_pose", "poseId": ex_id, "label": f"Continue {ex_name} in Pose AI"},
+                ],
+            }
+
+        return {
+            "has_observation": False,
+            "source_type": "none",
+            "source_label": "No Pose AI report yet",
+            "priority_issue": "No recent Pose AI video or live session recorded",
+            "improvement_priority": "Run a Pose AI demo or live camera set so Axion Intelligence can diagnose real form patterns.",
+            "practice_focus": "Start with Squat, Bicep Curl, Lunge, or Plank in Pose AI.",
+            "measurable_target": "Establish a baseline form score and clean-rep ratio.",
+            "follow_up_question": "Which exercise should I practise first?",
+            "actions": [
+                {"type": "navigate", "screen": 7, "label": "Open Pose AI"},
+                {"type": "navigate", "screen": 4, "label": "Browse Workouts"},
+            ],
         }
 
     def get_contextual_suggestions(self, mode: str = "Power", client_context: dict = None) -> list:
@@ -137,32 +398,30 @@ class CoachEngine:
         suggestions = []
 
         if bundle["last_video"]:
-            v_type = _clean_exercise_name(bundle["last_video"].get("type", ""), bundle["catalog_map"])
-            suggestions.append(f"Explain the mistakes in my last {v_type} video analysis")
+            v_name = _clean_exercise_name(bundle["last_video"].get("type", ""), bundle["catalog_map"])
+            suggestions.append(f"Explain my last {v_name} analysis")
+            suggestions.append("Why am I making these mistakes?")
+        else:
+            suggestions.append("What should I improve?")
+            suggestions.append("Which exercise should I practise?")
+
+        suggestions.append("Has my form improved?")
+        suggestions.append("What should I focus on in my next workout?")
+
+        if mode == "Mindset":
+            suggestions.append("Build a training plan based on my current workout level")
+        elif mode == "Balance":
+            suggestions.append("Explain the correct technique for Plank")
         else:
             suggestions.append("Why is my squat technique inconsistent?")
 
-        if bundle["guided_history"] or bundle["stats"]["week"]["total_reps"] > 0:
-            suggestions.append("What should I improve in my next session?")
-            suggestions.append("Help me understand my workout progress")
-        else:
-            suggestions.append("Build a training plan based on my current workout level")
-
-        if mode == "Mindset":
-            suggestions.append("How do I stay consistent when workouts feel tough?")
-        elif mode == "Balance":
-            suggestions.append("How should I balance mobility and strength this week?")
-        else:
-            suggestions.append("Build a training plan based on my current workout level")
-
-        # Deduplicate while preserving order
         seen = set()
         out = []
         for s in suggestions:
             if s not in seen:
                 seen.add(s)
                 out.append(s)
-        return out[:4]
+        return out[:6]
 
     def _deterministic_response(self, message: str, mode: str, history: list, bundle: dict) -> dict:
         stats = bundle["stats"]
@@ -177,7 +436,6 @@ class CoachEngine:
         ex_id = _detect_exercise_id(message, catalog_map, history)
         intent = _classify_intent(message, history, has_video=bool(last_video))
 
-        # Track genuine data sources consulted
         data_sources = ["Pose AI Catalog (/api/exercises)", "Workout History (/api/stats)"]
         if last_video:
             data_sources.append(f"Last Video Report ({video_source or last_video.get('type', 'video')})")
@@ -192,10 +450,21 @@ class CoachEngine:
         weekly_goal = int(stats.get("goals", {}).get("weekly", {}).get("total_workouts", 5))
         recent_sessions = stats.get("recent_sessions", [])
 
-        insights = []
-        sections = []
-        actions = []
-        follow_ups = []
+        # Helper to build consistent 5-part coaching sections
+        def make_five_part_sections(
+            observed: list,
+            why_matters: list,
+            practise: list,
+            next_session: list,
+            compare_target: list,
+        ) -> list:
+            return [
+                {"heading": "1. What Was Observed", "tag": "Observed", "items": observed},
+                {"heading": "2. Why It Matters", "tag": "Interpretation", "items": why_matters},
+                {"heading": "3. What to Practise", "tag": "Guidance", "items": practise},
+                {"heading": "4. Next-Session Focus", "tag": "Guidance", "items": next_session},
+                {"heading": "5. Measurable Result to Compare", "tag": "Target", "items": compare_target},
+            ]
 
         # ------------------------------------------------------------------
         # 1. VIDEO ANALYSIS EXPLANATION
@@ -203,36 +472,49 @@ class CoachEngine:
         if intent == "video_analysis_review":
             if not last_video:
                 return {
-                    "title": "No Video Analysis Report Loaded Yet",
+                    "title": "No Pose AI Report Available Yet",
                     "answer": (
-                        "I checked your current session and there is no analyzed video report loaded yet. "
-                        "Once you run a video upload or built-in demo in Pose AI, I can break down every "
-                        "detected form error, timestamp, and measured angle against configured ranges."
+                        "There is no recent Pose AI video analysis report in this session yet, so I cannot "
+                        "report specific movement errors from your form. Once you analyze a video or demo clip "
+                        "in Pose AI, I will break down every timestamped issue and measured angle."
                     ),
                     "mode": mode,
                     "intent": intent,
                     "insights": [
-                        {"label": "Video Report", "value": "None loaded", "kind": "status"},
+                        {"label": "Pose AI Report", "value": "None loaded", "kind": "observed"},
                         {"label": "Weekly Logged", "value": f"{week_reps} reps/s", "kind": "observed"},
                     ],
                     "sections": [
                         {
-                            "heading": "How to Generate Real Analysis",
+                            "heading": "What Was Observed",
+                            "tag": "Observed",
                             "items": [
-                                "Open Pose AI and run Demo: Squat, Bicep Curl, Plank, or Lunge—or upload your own workout video.",
-                                "Return to Axion Intelligence and ask me to explain the mistakes or build a corrective plan.",
+                                "No analyzed video report is present in your active session.",
+                                f"Backend history currently shows {week_reps} total reps/seconds across {week_days} active day(s) this week.",
                             ],
-                        }
+                        },
+                        {
+                            "heading": "Next Step & General Guidance",
+                            "tag": "Guidance",
+                            "items": [
+                                "Open Pose AI and upload a workout video or click Demo: Squat, Bicep Curl, Plank, or Lunge.",
+                                "Return here to get a full 5-part diagnostic breakdown and corrective plan.",
+                            ],
+                        },
                     ],
                     "actions": [
                         {"type": "navigate", "screen": 7, "label": "Open Pose AI Video Review"},
+                        {"type": "navigate", "screen": 4, "label": "Open Workouts"},
                     ],
                     "follow_ups": [
-                        "Explain the correct technique for Squat",
+                        "Which exercise should I practise?",
                         "Build a training plan based on my current workout level",
                     ],
                     "data_sources": data_sources,
-                    "engine": "axion_diagnostic_v1",
+                    "provider": "deterministic_fallback",
+                    "model": "axion_diagnostic_v2",
+                    "fallback_used": True,
+                    "fallback_reason": "deterministic_default",
                 }
 
             v_type = str(last_video.get("type", "exercise"))
@@ -241,7 +523,8 @@ class CoachEngine:
             assessment = last_video.get("form_assessment") or {}
             insufficient = bool(assessment.get("insufficient_data"))
             details = last_video.get("details") or []
-            rep_records = last_video.get("rep_records") or []
+            issue_counts, observed_items, correction_items = self._summarize_video_errors(details)
+            guidance = (catalog_map.get(v_type) or {}).get("camera_guidance") or {}
 
             if v_type == "plank":
                 hold_sec = float(last_video.get("hold_sec", 0))
@@ -250,14 +533,17 @@ class CoachEngine:
                 insights = [
                     {"label": "Exercise", "value": v_name, "kind": "observed"},
                     {"label": "Form Score", "value": "Insufficient" if insufficient else f"{form_score}/100", "kind": "observed"},
-                    {"label": "Hold Time", "value": f"{hold_sec:.1f}s ({align_pct}% aligned)", "kind": "observed"},
+                    {"label": "Aligned Hold", "value": f"{aligned_sec:.1f}s / {hold_sec:.1f}s ({align_pct}%)", "kind": "observed"},
                     {"label": "Posture Events", "value": str(len(details)), "kind": "observed"},
                 ]
-                overview_line = (
-                    f"Your last {v_name} analysis ({video_source or 'video'}) recorded {hold_sec:.1f}s total hold "
+                overview = (
+                    f"Your {v_name} analysis ({video_source or 'video'}) measured {hold_sec:.1f}s total hold "
                     f"with {aligned_sec:.1f}s in aligned posture ({align_pct}%) and a form score of "
                     f"{'Insufficient Data' if insufficient else f'{form_score}/100'}."
                 )
+                compare_items = [
+                    f"Compare aligned hold percentage ({align_pct}%) and total posture events ({len(details)}) on your next {v_name} clip."
+                ]
             else:
                 total_r = int(last_video.get("total_reps", 0))
                 clean_r = int(last_video.get("clean_reps", 0))
@@ -265,90 +551,213 @@ class CoachEngine:
                 insights = [
                     {"label": "Exercise", "value": v_name, "kind": "observed"},
                     {"label": "Form Score", "value": "Insufficient" if insufficient else f"{form_score}/100", "kind": "observed"},
-                    {"label": "Completed Reps", "value": f"{clean_r}/{total_r} clean", "kind": "observed"},
+                    {"label": "Clean Reps", "value": f"{clean_r}/{total_r} ({partial_r} partial)", "kind": "observed"},
                     {"label": "Issues Flagged", "value": str(len(details)), "kind": "observed"},
                 ]
-                overview_line = (
-                    f"Your last {v_name} video ({video_source or 'uploaded clip'}) logged {total_r} completed reps "
-                    f"({clean_r} clean, {max(0, total_r - clean_r)} imperfect, {partial_r} partial) with a score of "
+                overview = (
+                    f"Your {v_name} video ({video_source or 'uploaded clip'}) logged {total_r} completed reps "
+                    f"({clean_r} clean, {max(0, total_r - clean_r)} imperfect, {partial_r} partial) and scored "
                     f"{'Insufficient Data' if insufficient else f'{form_score}/100'}."
                 )
-
-            issue_counts = {}
-            observed_items = []
-            correction_items = []
-            seen_corrections = set()
-
-            for idx, d in enumerate(details[:6]):
-                explain = d.get("explain") or {}
-                title = explain.get("title") or d.get("stage") or "Form deviation"
-                issue_counts[title] = issue_counts.get(title, 0) + 1
-                ts = _fmt_sec(d.get("timestamp", 0))
-                meas_label = explain.get("measured_label")
-                meas_val = explain.get("measured_value")
-                exp_range = explain.get("expected_range")
-                meas_text = ""
-                if meas_label and meas_val is not None:
-                    meas_text = f" — {meas_label}: {meas_val}"
-                    if exp_range:
-                        meas_text += f" (expected {exp_range})"
-                observed_items.append(f"[{ts}] {title}{meas_text}")
-                corr = explain.get("correction")
-                if corr and corr not in seen_corrections:
-                    seen_corrections.add(corr)
-                    correction_items.append(f"{title}: {corr}")
+                compare_items = [
+                    f"Aim to improve clean reps from {clean_r}/{total_r} and raise form score above {'baseline' if insufficient else f'{form_score}/100'}."
+                ]
 
             if issue_counts:
-                top_issue, top_cnt = max(issue_counts.items(), key=lambda kv: kv[1])
-                overview_line += f" The most frequent pattern was '{top_issue}' ({top_cnt} occurrences)."
-            elif not insufficient:
-                overview_line += " No form errors were flagged across detected frames."
-
-            sections.append({
-                "heading": "Observed Video Findings",
-                "items": observed_items or ["No individual form error events were flagged in this clip."],
-            })
-            if correction_items:
-                sections.append({
-                    "heading": "Actionable Technique Adjustments",
-                    "items": correction_items + [_mode_framing(mode)],
-                })
+                top_title, top_meta = max(issue_counts.items(), key=lambda kv: kv[1]["count"])
+                overview += f" The highest-frequency issue was '{top_title}' ({top_meta['count']}x)."
+                why_items = [
+                    f"'{top_title}' occurred {top_meta['count']} time(s){top_meta['sample_meas']}.",
+                    f"Consistent {top_meta['body_part'] or 'joint'} alignment keeps force balanced across repetitions and maintains reliable landmark tracking.",
+                ]
             else:
-                sections.append({
-                    "heading": "Guidance",
-                    "items": [_mode_framing(mode)],
-                })
+                why_items = ["No repeated form deviations were flagged across the analyzed frames."]
 
+            practise_items = correction_items or [
+                f"Perform controlled {v_name} sets using {guidance.get('preferred_view', 'recommended camera placement')}."
+            ]
+            next_items = [
+                f"Camera setup: {guidance.get('preferred_view', 'Front/45° view')} — {guidance.get('tip', 'keep required body parts inside the frame.')}",
+                _mode_framing(mode),
+            ]
+
+            rel_plan = _plan_for_exercise(v_type, workout_plans)
             actions = [
-                {"type": "launch_pose", "poseId": v_type, "label": f"Practice {v_name} in Pose AI"},
+                {"type": "launch_pose", "poseId": v_type, "label": f"Practise {v_name} in Pose AI"},
                 {"type": "navigate", "screen": 7, "label": "Inspect Video Report"},
             ]
-            follow_ups = [
-                f"Build a workout to fix my {v_name} form",
-                "What should I improve in my next session?",
-            ]
+            if rel_plan:
+                actions.append({"type": "start_workout", "planId": rel_plan["id"], "label": f"Start {rel_plan['name']}"})
+
             return {
                 "title": f"{v_name} Video Diagnostic",
-                "answer": overview_line,
+                "answer": overview,
                 "mode": mode,
                 "intent": intent,
                 "insights": insights,
-                "sections": sections,
+                "sections": make_five_part_sections(
+                    observed=observed_items or [overview],
+                    why_matters=why_items,
+                    practise=practise_items,
+                    next_session=next_items,
+                    compare_target=compare_items,
+                ),
                 "actions": actions,
-                "follow_ups": follow_ups,
+                "follow_ups": [
+                    f"Which exercise should I practise to improve {v_name}?",
+                    "Has my form improved?",
+                    "What should I focus on in my next workout?",
+                ],
                 "data_sources": data_sources,
-                "engine": "axion_diagnostic_v1",
+                "provider": "deterministic_fallback",
+                "model": "axion_diagnostic_v2",
+                "fallback_used": True,
+                "fallback_reason": "deterministic_default",
             }
 
         # ------------------------------------------------------------------
-        # 2. BUILD ADAPTIVE TRAINING PLAN
+        # 2. FORM IMPROVEMENT CHECK ("Has my form improved?")
+        # ------------------------------------------------------------------
+        if intent == "form_improvement_check":
+            target_id = ex_id or (last_video.get("type") if last_video else None) or (last_rt.get("exercise") if last_rt else None)
+            ex_sessions = [s for s in recent_sessions if not target_id or s.get("exercise") == target_id]
+            target_label = _clean_exercise_name(target_id, catalog_map) if target_id else "All Exercises"
+
+            if len(ex_sessions) >= 2:
+                # recent_sessions is newest-first
+                newest = ex_sessions[0]
+                older = ex_sessions[1]
+                new_rate = round(int(newest.get("errors", 0)) / max(1, int(newest.get("count", 1))), 2)
+                old_rate = round(int(older.get("errors", 0)) / max(1, int(older.get("count", 1))), 2)
+                delta = round(old_rate - new_rate, 2)
+                trend = "improved (fewer errors per rep)" if delta > 0 else ("more errors per rep" if delta < 0 else "unchanged")
+
+                observed_items = [
+                    f"Latest saved {target_label} session ({newest.get('timestamp')}): {newest.get('count')} reps/s with {newest.get('errors')} errors ({new_rate} err/rep).",
+                    f"Previous saved session ({older.get('timestamp')}): {older.get('count')} reps/s with {older.get('errors')} errors ({old_rate} err/rep).",
+                ]
+                if last_video:
+                    observed_items.append(
+                        f"Current video report ({_clean_exercise_name(last_video.get('type', ''), catalog_map)}): form score {last_video.get('form_score')}/100."
+                    )
+                answer = f"Comparing your two most recent saved {target_label} sessions, your error rate is {trend} ({old_rate} → {new_rate} errors/rep)."
+                compare_items = [f"Track error rate below {new_rate} errors/rep on your next saved session."]
+            else:
+                observed_items = [
+                    f"Only {len(ex_sessions)} saved backend session(s) exist for {target_label}, which is insufficient for a multi-session trend comparison.",
+                ]
+                if last_video:
+                    observed_items.append(
+                        f"Current baseline from video report: {_clean_exercise_name(last_video.get('type', ''), catalog_map)} scored {last_video.get('form_score')}/100."
+                    )
+                answer = (
+                    f"There is not enough multi-session history for {target_label} to confirm whether form has improved over time yet. "
+                    "I have recorded your current baseline so you can compare after saving another Pose AI set or video."
+                )
+                compare_items = ["Save at least 2 Pose AI sets or video reviews for the same exercise to compare error rates and form scores."]
+
+            return {
+                "title": f"Form Trend Check · {target_label}",
+                "answer": answer,
+                "mode": mode,
+                "intent": intent,
+                "insights": [
+                    {"label": "Scope", "value": target_label, "kind": "observed"},
+                    {"label": "Saved Sessions", "value": str(len(ex_sessions)), "kind": "observed"},
+                    {"label": "Video Baseline", "value": f"{last_video.get('form_score')}/100" if last_video else "None", "kind": "observed"},
+                ],
+                "sections": make_five_part_sections(
+                    observed=observed_items,
+                    why_matters=["Comparing error rate per repetition across sessions shows whether alignment cues are sticking under fatigue."],
+                    practise=[f"Complete a controlled set of {target_label if target_id else 'your target exercise'} in Pose AI and click Finish & Save."],
+                    next_session=[_mode_framing(mode)],
+                    compare_target=compare_items,
+                ),
+                "actions": [
+                    {"type": "launch_pose", "poseId": target_id or "squat", "label": f"Run {target_label if target_id else 'Squat'} in Pose AI"},
+                    {"type": "navigate", "screen": 6, "label": "View Analytics"},
+                ],
+                "follow_ups": [
+                    "What should I improve?",
+                    "Build a training plan based on my current workout level",
+                ],
+                "data_sources": data_sources,
+                "provider": "deterministic_fallback",
+                "model": "axion_diagnostic_v2",
+                "fallback_used": True,
+                "fallback_reason": "deterministic_default",
+            }
+
+        # ------------------------------------------------------------------
+        # 3. EXERCISE PRIORITY ("Which exercise should I practise?")
+        # ------------------------------------------------------------------
+        if intent == "exercise_priority":
+            error_by_ex = {}
+            count_by_ex = {}
+            for s in recent_sessions:
+                ex = s.get("exercise", "squat")
+                error_by_ex[ex] = error_by_ex.get(ex, 0) + int(s.get("errors", 0))
+                count_by_ex[ex] = count_by_ex.get(ex, 0) + int(s.get("count", 0))
+
+            if last_video and (last_video.get("details") or []):
+                priority_id = str(last_video.get("type"))
+                reason_obs = (
+                    f"Your latest video report ({_clean_exercise_name(priority_id, catalog_map)}) flagged "
+                    f"{len(last_video.get('details') or [])} form issue(s) with score {last_video.get('form_score')}/100."
+                )
+            elif error_by_ex:
+                priority_id = max(error_by_ex.keys(), key=lambda k: error_by_ex[k] / max(1, count_by_ex.get(k, 1)))
+                reason_obs = (
+                    f"In saved backend history, {_clean_exercise_name(priority_id, catalog_map)} has "
+                    f"{error_by_ex[priority_id]} form errors across {count_by_ex[priority_id]} logged reps/s."
+                )
+            else:
+                priority_id = "squat"
+                reason_obs = "No exercise errors are recorded yet; Squat offers full ML form-alignment diagnostics to establish a baseline."
+
+            p_name = _clean_exercise_name(priority_id, catalog_map)
+            guidance = (catalog_map.get(priority_id) or {}).get("camera_guidance") or {}
+            rel_plan = _plan_for_exercise(priority_id, workout_plans)
+            actions = [{"type": "launch_pose", "poseId": priority_id, "label": f"Practise {p_name} in Pose AI"}]
+            if rel_plan:
+                actions.append({"type": "start_workout", "planId": rel_plan["id"], "label": f"Start {rel_plan['name']}"})
+
+            return {
+                "title": f"Priority Practice: {p_name}",
+                "answer": f"Based on your available Axion observations, {p_name} is the highest-value movement to practise next. {reason_obs}",
+                "mode": mode,
+                "intent": intent,
+                "insights": [
+                    {"label": "Priority Exercise", "value": p_name, "kind": "guidance"},
+                    {"label": "Camera View", "value": guidance.get("preferred_view", "Front/45°"), "kind": "guidance"},
+                ],
+                "sections": make_five_part_sections(
+                    observed=[reason_obs],
+                    why_matters=[f"Addressing the movement with the most flagged deviations improves overall workout quality before adding volume."],
+                    practise=[f"Set up {guidance.get('preferred_view', 'recommended camera angle')} — {guidance.get('tip', 'keep required joints in frame.')}"],
+                    next_session=[f"Run 2–3 slow, deliberate sets of {p_name} focusing on clean form cues.", _mode_framing(mode)],
+                    compare_target=[f"Compare your clean-rep count and error count for {p_name} against your current baseline."],
+                ),
+                "actions": actions,
+                "follow_ups": [
+                    f"Explain the correct technique for {p_name}",
+                    "Build a training plan based on my current workout level",
+                ],
+                "data_sources": data_sources,
+                "provider": "deterministic_fallback",
+                "model": "axion_diagnostic_v2",
+                "fallback_used": True,
+                "fallback_reason": "deterministic_default",
+            }
+
+        # ------------------------------------------------------------------
+        # 4. BUILD ADAPTIVE TRAINING PLAN
         # ------------------------------------------------------------------
         if intent == "build_training_plan":
             lower_msg = message.lower()
             incomplete_runs = [h for h in guided_history if h.get("completionStatus") in ("ended_early", "completed_with_skips")]
             completed_runs = [h for h in guided_history if h.get("completionStatus") == "completed"]
 
-            # Determine appropriate level from real history
             if week_days >= 4 or len(completed_runs) >= 3:
                 fitness_level = "Consistent / Intermediate"
             elif week_days >= 1 or week_reps > 0 or guided_history:
@@ -361,79 +770,74 @@ class CoachEngine:
 
             if any(k in lower_msg for k in ["core", "plank", "abs", "stability"]):
                 chosen_plan_id = "core_stability_flow"
-                reason = "Matches your core/stability request using live plank alignment timing and trunk control."
+                reason = "Matches your core focus using live plank alignment timing and trunk control."
             elif any(k in lower_msg for k in ["leg", "lower", "squat", "lunge"]):
                 chosen_plan_id = "lower_body_power"
-                reason = "Targets leg strength and knee-tracking stability directly monitored by the Squat and Lunge ML detectors."
+                reason = "Targets leg strength and knee-tracking alignment monitored by Squat and Lunge ML detectors."
             elif any(k in lower_msg for k in ["upper", "arm", "bicep", "push", "shoulder"]):
                 chosen_plan_id = "upper_body_sculpt"
-                reason = "Focuses on pushing, bicep curls without torso sway, and shoulder presses."
+                reason = "Targets pushing mechanics, bicep curl posture, and shoulder raises."
             elif len(incomplete_runs) > len(completed_runs) and fitness_level != "Consistent / Intermediate":
                 chosen_plan_id = "core_stability_flow"
                 reason = (
-                    f"You have {len(incomplete_runs)} unfinished or skipped guided session(s) out of {len(guided_history)}. "
-                    "Starting with a focused 12-minute, 3-movement Core & Stability plan increases completion consistency."
+                    f"Observed {len(incomplete_runs)} incomplete/skipped session(s) out of {len(guided_history)}; "
+                    "a shorter 12-minute Core & Stability session supports higher completion consistency."
                 )
             elif last_video and last_video.get("type") in ("squat", "lunge") and int(last_video.get("form_score") or 100) < 90:
                 chosen_plan_id = "lower_body_power"
-                reason = (
-                    f"Your last {last_video.get('type')} analysis scored {last_video.get('form_score')}/100; "
-                    "this plan reinforces squat and lunge mechanics with controlled rest."
-                )
+                reason = f"Your last {last_video.get('type')} analysis scored {last_video.get('form_score')}/100; this plan reinforces lower-body alignment."
 
             plan_obj = next((p for p in workout_plans if p.get("id") == chosen_plan_id), None)
             plan_name = plan_obj.get("name", "Full Body Workout") if plan_obj else "Full Body Workout"
             plan_exercises = (plan_obj or {}).get("exercises", [])
-
-            insights = [
-                {"label": "Observed Level", "value": fitness_level, "kind": "observed"},
-                {"label": "Weekly Activity", "value": f"{week_days}/{weekly_goal} days", "kind": "observed"},
-                {"label": "Recommended", "value": plan_name, "kind": "guidance"},
+            plan_lines = [
+                f"{ex['name']}: {ex['sets']} sets × {ex['targetValue']} {'s hold' if ex.get('targetType') == 'hold' else 'reps'} (Rest {ex['restSec']}s)"
+                for ex in plan_exercises
             ]
 
-            plan_lines = []
-            for ex in plan_exercises:
-                target_txt = f"{ex['targetValue']}s hold" if ex.get("targetType") == "hold" else f"{ex['targetValue']} reps"
-                plan_lines.append(f"{ex['name']}: {ex['sets']} sets × {target_txt} (Rest {ex['restSec']}s · {ex.get('cameraView', 'Camera')})")
-
-            sections = [
-                {"heading": "Why This Plan Fits Your Data", "items": [reason, _mode_framing(mode)]},
-                {"heading": f"{plan_name} Sequence", "items": plan_lines or ["Open Workouts to inspect exercises."]},
-            ]
-            actions = [
-                {"type": "start_workout", "planId": chosen_plan_id, "label": f"Start {plan_name}"},
-                {"type": "navigate", "screen": 4, "label": "View All Plans"},
-            ]
-            follow_ups = [
-                "How should I set up the camera for the first exercise?",
-                "Help me understand my workout progress",
-            ]
             return {
                 "title": f"Adaptive Plan: {plan_name}",
                 "answer": (
-                    f"Based on your recorded activity ({week_days}/{weekly_goal} active days this week, "
-                    f"{week_reps} logged reps/hold sec, and {len(guided_history)} guided sessions), "
-                    f"your current stage is {fitness_level}. I recommend {plan_name}."
+                    f"Based on your tracked activity ({week_days}/{weekly_goal} active days, {week_reps} logged reps/s, "
+                    f"{len(guided_history)} guided sessions), your observed stage is {fitness_level}. Recommended program: {plan_name}."
                 ),
                 "mode": mode,
                 "intent": intent,
-                "insights": insights,
-                "sections": sections,
-                "actions": actions,
-                "follow_ups": follow_ups,
+                "insights": [
+                    {"label": "Observed Level", "value": fitness_level, "kind": "observed"},
+                    {"label": "Weekly Activity", "value": f"{week_days}/{weekly_goal} days", "kind": "observed"},
+                    {"label": "Recommended", "value": plan_name, "kind": "guidance"},
+                ],
+                "sections": make_five_part_sections(
+                    observed=[f"{week_days}/{weekly_goal} active days this week; {len(guided_history)} guided workout(s) logged."],
+                    why_matters=[reason],
+                    practise=plan_lines or ["Follow the guided sequence inside Workouts."],
+                    next_session=[f"Launch {plan_name} with Pose AI tracking enabled for clean-rep verification.", _mode_framing(mode)],
+                    compare_target=["Compare completed sets percentage and total clean reps after finishing the session."],
+                ),
+                "actions": [
+                    {"type": "start_workout", "planId": chosen_plan_id, "label": f"Start {plan_name}"},
+                    {"type": "navigate", "screen": 4, "label": "View All Plans"},
+                ],
+                "follow_ups": [
+                    "What should I focus on in my next workout?",
+                    "Has my form improved?",
+                ],
                 "data_sources": data_sources,
-                "engine": "axion_diagnostic_v1",
+                "provider": "deterministic_fallback",
+                "model": "axion_diagnostic_v2",
+                "fallback_used": True,
+                "fallback_reason": "deterministic_default",
             }
 
         # ------------------------------------------------------------------
-        # 3. EXERCISE-SPECIFIC TECHNIQUE & INCONSISTENCY COACHING
+        # 5. EXERCISE TECHNIQUE COACHING
         # ------------------------------------------------------------------
         if intent == "exercise_coaching" or ex_id:
             target_id = ex_id or (last_video.get("type") if last_video else None) or "squat"
             meta = catalog_map.get(target_id)
             target_name = _clean_exercise_name(target_id, catalog_map)
 
-            # Gather real observed records for this exercise
             ex_sessions = [s for s in recent_sessions if s.get("exercise") == target_id]
             total_ex_count = sum(int(s.get("count", 0)) for s in ex_sessions)
             total_ex_err = sum(int(s.get("errors", 0)) for s in ex_sessions)
@@ -443,27 +847,24 @@ class CoachEngine:
             observed_bullets = []
             if last_video and last_video.get("type") == target_id:
                 v_details = last_video.get("details") or []
-                v_score = last_video.get("form_score")
                 observed_bullets.append(
-                    f"Last video review ({video_source or target_id}): score {v_score}/100 with {len(v_details)} flagged event(s)."
+                    f"Latest video review ({video_source or target_id}): score {last_video.get('form_score')}/100 with {len(v_details)} flagged event(s)."
                 )
                 for d in v_details[:3]:
                     exp = d.get("explain") or {}
                     if exp.get("title"):
                         val = f" ({exp.get('measured_label')}: {exp.get('measured_value')})" if exp.get("measured_value") is not None else ""
-                        observed_bullets.append(f"Repeated/flagged cue at {_fmt_sec(d.get('timestamp', 0))}: {exp.get('title')}{val}.")
+                        observed_bullets.append(f"[{_fmt_sec(d.get('timestamp', 0))}] {exp.get('title')}{val}.")
             if last_rt and last_rt.get("exercise") == target_id:
                 observed_bullets.append(
-                    f"Latest live camera session: {last_rt.get('total_reps', 0)} reps, {last_rt.get('total_errors', 0)} form errors, score {last_rt.get('form_score', 0)}/100."
+                    f"Latest live session: {last_rt.get('total_reps', 0)} reps, {last_rt.get('total_errors', 0)} errors, score {last_rt.get('form_score', 0)}/100."
                 )
             if ex_sessions:
                 observed_bullets.append(
                     f"Saved backend history ({len(ex_sessions)} session(s)): {total_ex_count} total {'sec' if target_id == 'plank' else 'reps'} with {total_ex_err} logged form errors."
                 )
             if not observed_bullets:
-                observed_bullets.append(
-                    f"No {target_name} errors or video clips are recorded in your current history yet. Below is the exact biomechanics & Pose AI tracking setup."
-                )
+                observed_bullets.append(f"No {target_name} errors or video clips are recorded in your current session yet.")
 
             guidance = (meta or {}).get("camera_guidance") or {}
             pref_view = guidance.get("preferred_view", "Front or 45° angled view")
@@ -476,97 +877,98 @@ class CoachEngine:
                 else f"RTMPose ONNX angle counter ({cfg.get('down_angle', '--')}° ↔ {cfg.get('up_angle', '--')}°)"
             )
 
-            technique_cues = [
-                f"Tracking engine: {engine_desc}.",
-                f"Camera setup: {pref_view} — keep {req_parts} visible. {cam_tip}",
-            ]
-            # Pull structured cue from workout plans if available
+            practise_items = [f"Camera setup: {pref_view} — keep {req_parts} visible. {cam_tip}"]
             for p in workout_plans:
                 for pex in p.get("exercises", []):
                     if pex.get("poseId") == target_id and pex.get("instructions"):
-                        technique_cues.append(f"Form execution: {pex['instructions']}")
+                        practise_items.append(f"Execution cue: {pex['instructions']}")
                         break
-                if len(technique_cues) >= 3:
+                if len(practise_items) >= 2:
                     break
 
-            # Add inconsistency diagnosis specifically when user asks why inconsistent
-            if "inconsistent" in message.lower():
-                technique_cues.append(
-                    "Common causes of Pose AI inconsistency: missing ankle/hip landmarks in frame, rushing through the bottom/peak range faster than 0.35s, or asymmetric stance shifting knee-valgus angles."
-                )
+            why_items = [
+                f"Tracking engine: {engine_desc}.",
+                "Consistent joint tracking and controlled tempo prevent missed cycles and asymmetric loading.",
+            ]
 
-            insights = [
-                {"label": "Exercise", "value": target_name, "kind": "observed"},
-                {"label": "Today / Goal", "value": f"{today_ex_done}/{daily_goal or '--'}", "kind": "observed"},
-                {"label": "Saved Errors", "value": str(total_ex_err) if ex_sessions else "No history", "kind": "observed"},
-                {"label": "Camera View", "value": pref_view, "kind": "guidance"},
-            ]
-            sections = [
-                {"heading": "Observed Data", "items": observed_bullets},
-                {"heading": "Technique & Pose AI Calibration", "items": technique_cues + [_mode_framing(mode)]},
-            ]
-            actions = [
-                {"type": "launch_pose", "poseId": target_id, "label": f"Train {target_name} in Pose AI"},
-            ]
-            follow_ups = [
-                f"Explain the mistakes in my last {target_name} video analysis",
-                f"Build a workout plan featuring {target_name}",
-            ]
+            rel_plan = _plan_for_exercise(target_id, workout_plans)
+            actions = [{"type": "launch_pose", "poseId": target_id, "label": f"Train {target_name} in Pose AI"}]
+            if rel_plan:
+                actions.append({"type": "start_workout", "planId": rel_plan["id"], "label": f"Start {rel_plan['name']}"})
+
             return {
                 "title": f"{target_name} Technique & Diagnostics",
-                "answer": (
-                    f"Here is the diagnostic breakdown for {target_name}, separating what is recorded in your "
-                    f"Axion data from general technique and camera guidance."
-                ),
+                "answer": f"Diagnostic breakdown for {target_name}, separating recorded Axion observations from technique and camera setup.",
                 "mode": mode,
                 "intent": "exercise_coaching",
-                "insights": insights,
-                "sections": sections,
+                "insights": [
+                    {"label": "Exercise", "value": target_name, "kind": "observed"},
+                    {"label": "Today / Goal", "value": f"{today_ex_done}/{daily_goal or '--'}", "kind": "observed"},
+                    {"label": "Saved Errors", "value": str(total_ex_err) if ex_sessions else "No history", "kind": "observed"},
+                    {"label": "Camera View", "value": pref_view, "kind": "guidance"},
+                ],
+                "sections": make_five_part_sections(
+                    observed=observed_bullets,
+                    why_matters=why_items,
+                    practise=practise_items,
+                    next_session=[f"Perform a controlled test set of {target_name} in Pose AI.", _mode_framing(mode)],
+                    compare_target=[f"Compare clean reps and error count on {target_name} after your next set."],
+                ),
                 "actions": actions,
-                "follow_ups": follow_ups,
+                "follow_ups": [
+                    f"Explain my last {target_name} analysis",
+                    "Has my form improved?",
+                ],
                 "data_sources": data_sources,
-                "engine": "axion_diagnostic_v1",
+                "provider": "deterministic_fallback",
+                "model": "axion_diagnostic_v2",
+                "fallback_used": True,
+                "fallback_reason": "deterministic_default",
             }
 
         # ------------------------------------------------------------------
-        # 4. NUTRITION / MINDSET SPECIFIC QUERIES
+        # 6. NUTRITION QUERY
         # ------------------------------------------------------------------
         if intent == "nutrition_guidance":
             logged_kcal = bundle["logged_kcal"]
-            insights = [
-                {"label": "Logged Meals Today", "value": f"{logged_kcal} kcal", "kind": "observed"},
-                {"label": "Active Goal", "value": bundle["athlete_goal"], "kind": "observed"},
-                {"label": "Target Reference", "value": "1,850 kcal plan", "kind": "guidance"},
-            ]
             return {
                 "title": "Nutrition & Fueling Check",
-                "answer": (
-                    f"You currently have {logged_kcal} kcal logged in Diet Plan today "
-                    "(Axion tracks logged meal entries, not estimated calorie burn from workouts)."
-                ),
+                "answer": f"You currently have {logged_kcal} kcal logged in Diet Plan today (Axion tracks logged meals, not estimated calorie burn).",
                 "mode": mode,
                 "intent": intent,
-                "insights": insights,
+                "insights": [
+                    {"label": "Logged Meals", "value": f"{logged_kcal} kcal", "kind": "observed"},
+                    {"label": "Active Goal", "value": bundle["athlete_goal"], "kind": "observed"},
+                ],
                 "sections": [
                     {
-                        "heading": "Observed Intake vs. Plan",
+                        "heading": "1. What Was Observed",
+                        "tag": "Observed",
+                        "items": [f"Logged meals today: {logged_kcal} kcal against the 4-meal (1,850 kcal) template."],
+                    },
+                    {
+                        "heading": "2. General Fueling Guidance",
+                        "tag": "Guidance",
                         "items": [
-                            f"Logged meals today: {logged_kcal} kcal against the 4-meal (1,850 kcal) template.",
-                            "Pair pre-workout carbohydrates (e.g., oats/banana) before Strength sessions and protein-rich meals after completion.",
+                            "Log your meals inside Diet Plan to track daily intake accurately.",
+                            _mode_framing(mode),
                         ],
-                    }
+                    },
                 ],
                 "actions": [{"type": "navigate", "screen": 5, "label": "Open Diet Plan"}],
                 "follow_ups": [
+                    "What should I focus on in my next workout?",
                     "Build a training plan based on my current workout level",
-                    "Help me understand my workout progress",
                 ],
                 "data_sources": data_sources + ["Diet Plan Context (loggedKcal)"],
-                "engine": "axion_diagnostic_v1",
+                "provider": "deterministic_fallback",
+                "model": "axion_diagnostic_v2",
+                "fallback_used": True,
+                "fallback_reason": "deterministic_default",
             }
 
         # ------------------------------------------------------------------
-        # 5. PROGRESS & NEXT-SESSION IMPROVEMENT (DEFAULT INTELLIGENT SUMMARY)
+        # 7. PROGRESS & NEXT-SESSION IMPROVEMENT (DEFAULT)
         # ------------------------------------------------------------------
         error_by_ex = {}
         count_by_ex = {}
@@ -576,7 +978,7 @@ class CoachEngine:
             count_by_ex[ex] = count_by_ex.get(ex, 0) + int(sess.get("count", 0))
 
         observed_progress = [
-            f"Today: {today_reps} reps/hold sec logged; This week: {week_reps} total across {week_days}/{weekly_goal} active days.",
+            f"Today: {today_reps} reps/s logged; This week: {week_reps} total across {week_days}/{weekly_goal} active days.",
         ]
         if guided_history:
             comp_cnt = sum(1 for h in guided_history if h.get("completionStatus") == "completed")
@@ -585,165 +987,247 @@ class CoachEngine:
             observed_progress.append(
                 f"Guided workouts: {len(guided_history)} recorded ({comp_cnt} completed, {part_cnt} partial, {early_cnt} ended early)."
             )
-            latest_g = guided_history[0]
-            observed_progress.append(
-                f"Most recent guided session: {latest_g.get('planName')} ({latest_g.get('setsCompleted')}/{latest_g.get('setsTotal')} sets, status: {latest_g.get('completionStatus')})."
-            )
         if active_workout and active_workout.get("status") == "in_progress":
             observed_progress.append(
-                f"In-progress workout paused/waiting: {active_workout.get('planName')} (Exercise {int(active_workout.get('currentExIdx', 0)) + 1}, Set {active_workout.get('currentSetNum', 1)})."
+                f"Active guided workout in progress: {active_workout.get('planName')} (Exercise {int(active_workout.get('currentExIdx', 0)) + 1}, Set {active_workout.get('currentSetNum', 1)})."
             )
         if last_video:
             observed_progress.append(
-                f"Last video review: {_clean_exercise_name(last_video.get('type', ''), catalog_map)} scored {last_video.get('form_score')}/100 with {len(last_video.get('details') or [])} issue event(s)."
+                f"Latest Pose AI video report: {_clean_exercise_name(last_video.get('type', ''), catalog_map)} scored {last_video.get('form_score')}/100 ({len(last_video.get('details') or [])} issues)."
             )
 
-        adjustments = []
         weakest_ex = None
         if error_by_ex:
             weakest_ex = max(error_by_ex.keys(), key=lambda k: error_by_ex[k] / max(1, count_by_ex.get(k, 1)))
-            if error_by_ex[weakest_ex] > 0:
-                w_name = _clean_exercise_name(weakest_ex, catalog_map)
-                adjustments.append(
-                    f"Focus on {w_name}: recorded {error_by_ex[weakest_ex]} form errors across {count_by_ex[weakest_ex]} logged reps/sec in backend history."
-                )
-        if week_days < weekly_goal:
-            adjustments.append(
-                f"Consistency target: {weekly_goal - week_days} more training day(s) needed to hit your {weekly_goal}-day weekly goal."
-            )
-        if not adjustments:
-            adjustments.append("Start a guided workout or analyze a Pose AI clip so I can surface exercise-specific improvement priorities.")
-        adjustments.append(_mode_framing(mode))
 
-        insights = [
-            {"label": "Today Logged", "value": f"{today_reps} reps/s", "kind": "observed"},
-            {"label": "Weekly Days", "value": f"{week_days}/{weekly_goal}", "kind": "observed"},
-            {"label": "Guided Sessions", "value": str(len(guided_history)), "kind": "observed"},
-            {"label": "Focus Priority", "value": _clean_exercise_name(weakest_ex, catalog_map) if weakest_ex else "Baseline", "kind": "guidance"},
+        why_items = []
+        practise_items = []
+        if weakest_ex and error_by_ex[weakest_ex] > 0:
+            w_name = _clean_exercise_name(weakest_ex, catalog_map)
+            why_items.append(
+                f"{w_name} currently accounts for {error_by_ex[weakest_ex]} errors across {count_by_ex[weakest_ex]} reps/s in your saved history."
+            )
+            practise_items.append(f"Run a focused {w_name} technique set in Pose AI before progressing load.")
+        elif last_video and (last_video.get("details") or []):
+            v_name = _clean_exercise_name(last_video.get("type", ""), catalog_map)
+            why_items.append(
+                f"Your latest {v_name} video flagged {len(last_video.get('details') or [])} form event(s), indicating specific alignment cues to tighten."
+            )
+            practise_items.append(f"Review the timestamps in your {v_name} report and practise slow-tempo reps.")
+        else:
+            why_items.append("Building a consistent multi-day baseline lets Axion track clean-rep percentage and error trends accurately.")
+            practise_items.append("Complete one guided workout or analyze a Pose AI video to establish your baseline.")
+
+        next_items = [
+            f"Target {weekly_goal - week_days} more active day(s) this week." if week_days < weekly_goal else "Weekly day target achieved—focus on clean-rep percentage.",
+            _mode_framing(mode),
+        ]
+        compare_items = [
+            f"Compare weekly active days ({week_days}/{weekly_goal}), total reps ({week_reps}), and form score after your next workout."
         ]
 
+        actions = []
         if active_workout and active_workout.get("status") == "in_progress":
             actions.append({"type": "navigate", "screen": 4, "label": f"Resume {active_workout.get('planName')}"})
         else:
             actions.append({"type": "start_workout", "planId": "full_body_foundation", "label": "Start Full Body Workout"})
         if weakest_ex:
-            actions.append({"type": "launch_pose", "poseId": weakest_ex, "label": f"Drill {_clean_exercise_name(weakest_ex, catalog_map)} in Pose AI"})
+            actions.append({"type": "launch_pose", "poseId": weakest_ex, "label": f"Practise {_clean_exercise_name(weakest_ex, catalog_map)}"})
         actions.append({"type": "navigate", "screen": 6, "label": "Open Analytics"})
-
-        follow_ups = [
-            "Explain the mistakes in my last video analysis" if last_video else "Why is my squat technique inconsistent?",
-            "Build a training plan based on my current workout level",
-        ]
 
         return {
             "title": "Training Progress & Next-Session Strategy",
             "answer": (
-                f"Across your tracked Axion records, you have {week_reps} reps/hold seconds across "
-                f"{week_days} active day(s) this week (goal: {weekly_goal})."
+                f"Your tracked Axion data shows {week_reps} reps/hold seconds across {week_days}/{weekly_goal} "
+                f"active day(s) this week and {len(guided_history)} guided session(s)."
             ),
             "mode": mode,
             "intent": intent,
-            "insights": insights,
-            "sections": [
-                {"heading": "Observed Training Data", "items": observed_progress},
-                {"heading": "Next-Session Adjustments", "items": adjustments},
+            "insights": [
+                {"label": "Today Logged", "value": f"{today_reps} reps/s", "kind": "observed"},
+                {"label": "Weekly Days", "value": f"{week_days}/{weekly_goal}", "kind": "observed"},
+                {"label": "Guided Sessions", "value": str(len(guided_history)), "kind": "observed"},
+                {
+                    "label": "Priority",
+                    "value": _clean_exercise_name(weakest_ex, catalog_map) if weakest_ex else "Baseline",
+                    "kind": "guidance",
+                },
             ],
+            "sections": make_five_part_sections(
+                observed=observed_progress,
+                why_matters=why_items,
+                practise=practise_items,
+                next_session=next_items,
+                compare_target=compare_items,
+            ),
             "actions": actions,
-            "follow_ups": follow_ups,
+            "follow_ups": [
+                "Explain my last analysis" if last_video else "Which exercise should I practise?",
+                "Has my form improved?",
+                "Build a training plan based on my current workout level",
+            ],
             "data_sources": data_sources,
-            "engine": "axion_diagnostic_v1",
+            "provider": "deterministic_fallback",
+            "model": "axion_diagnostic_v2",
+            "fallback_used": True,
+            "fallback_reason": "deterministic_default",
         }
 
-    def _try_llm_synthesis(self, message: str, mode: str, history: list, base_diag: dict, bundle: dict) -> dict | None:
-        gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
-        openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
-        if not gemini_key and not openai_key:
-            return None
+    def _try_gemini_synthesis(
+        self, message: str, mode: str, history: list, base_diag: dict, bundle: dict
+    ) -> tuple[dict | None, str]:
+        gemini_key = _load_backend_env_var("GEMINI_API_KEY", "")
+        if not gemini_key:
+            return None, "missing_api_key"
+
+        gemini_model = _load_backend_env_var("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
 
         system_prompt = (
             "You are AXION INTELLIGENCE ('Your intelligent training companion'). "
-            "Answer concisely using ONLY the verified telemetry, workout history, and Pose AI diagnostics provided below. "
-            "Never invent numbers, calories, reps, timestamps, or medical diagnoses. "
-            "Return strict JSON with keys: title (string), answer (string, 2-4 sentences). "
+            "You interpret real Pose AI reports, workout history, and live session telemetry. "
+            "STRICT RULES:\n"
+            "1. Use ONLY the verified telemetry and observations provided in DATA. Never invent numbers, reps, scores, timestamps, calories, or errors.\n"
+            "2. Never diagnose injuries, make medical claims, or guarantee injury prevention.\n"
+            "3. Distinguish observed facts from general training guidance.\n"
+            "4. If no Pose AI report exists in DATA, state that honestly.\n"
+            "5. Return strict JSON with keys:\n"
+            "   - title (string, concise)\n"
+            "   - answer (string, 2-4 clear sentences directly answering the user)\n"
+            "   - observed (array of 1-3 short strings)\n"
+            "   - why_it_matters (array of 1-2 short strings)\n"
+            "   - practise (array of 1-3 short strings)\n"
+            "   - next_session (array of 1-2 short strings)\n"
+            "   - compare_target (array of 1 short string)\n"
+            "   - follow_ups (array of 2-3 short natural follow-up questions)\n"
             f"Coaching mode: {mode}."
         )
+
         context_payload = {
             "user_question": message,
-            "recent_history": history[-4:] if history else [],
-            "verified_diagnostics": base_diag,
+            "recent_history": history[-6:] if history else [],
             "athlete_goal": bundle["athlete_goal"],
+            "last_video_analysis": bundle["last_video"],
+            "last_video_source": bundle["video_source"],
+            "last_realtime_stats": bundle["last_rt"],
+            "workout_stats": {
+                "today": bundle["stats"].get("today"),
+                "week": bundle["stats"].get("week"),
+                "goals": bundle["stats"].get("goals"),
+                "recent_sessions": bundle["stats"].get("recent_sessions", [])[:6],
+            },
+            "guided_workout_history": bundle["guided_history"][:5],
+            "deterministic_baseline": {
+                "title": base_diag.get("title"),
+                "insights": base_diag.get("insights"),
+            },
         }
 
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{gemini_model}:generateContent?key={gemini_key}"
+        )
+        req_body = json.dumps(
+            {
+                "contents": [
+                    {
+                        "role": "user",
+                        "parts": [
+                            {
+                                "text": f"{system_prompt}\n\nDATA:\n{json.dumps(context_payload)}"
+                            }
+                        ],
+                    }
+                ],
+                "generationConfig": {
+                    "temperature": 0.25,
+                    "responseMimeType": "application/json",
+                },
+            }
+        ).encode("utf-8")
+
+        req = urllib.request.Request(
+            url,
+            data=req_body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+
         try:
-            if gemini_key:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gemini_key}"
-                req_body = json.dumps({
-                    "contents": [
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+            txt = raw["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = json.loads(txt)
+            if not isinstance(parsed, dict) or not parsed.get("answer"):
+                return None, "invalid_provider_response"
+
+            sections = []
+            mapping = [
+                ("1. What Was Observed", "Observed", parsed.get("observed")),
+                ("2. Why It Matters", "Interpretation", parsed.get("why_it_matters")),
+                ("3. What to Practise", "Guidance", parsed.get("practise")),
+                ("4. Next-Session Focus", "Guidance", parsed.get("next_session")),
+                ("5. Measurable Result to Compare", "Target", parsed.get("compare_target")),
+            ]
+            for heading, tag, items in mapping:
+                if isinstance(items, list) and any(str(x).strip() for x in items):
+                    sections.append(
                         {
-                            "role": "user",
-                            "parts": [{"text": f"{system_prompt}\n\nDATA:\n{json.dumps(context_payload)}"}],
+                            "heading": heading,
+                            "tag": tag,
+                            "items": [str(x).strip() for x in items if str(x).strip()],
                         }
-                    ],
-                    "generationConfig": {"temperature": 0.3, "responseMimeType": "application/json"},
-                }).encode("utf-8")
-                req = urllib.request.Request(
-                    url,
-                    data=req_body,
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=8) as resp:
-                    raw = json.loads(resp.read().decode("utf-8"))
-                txt = raw["candidates"][0]["content"]["parts"][0]["text"]
-                parsed = json.loads(txt)
-                if isinstance(parsed, dict) and parsed.get("answer"):
-                    return {
-                        **base_diag,
-                        "title": parsed.get("title") or base_diag["title"],
-                        "answer": parsed["answer"],
-                        "engine": "gemini-2.5-flash+axion_diagnostics",
-                    }
+                    )
 
-            if openai_key:
-                req_body = json.dumps({
-                    "model": "gpt-4o-mini",
-                    "temperature": 0.3,
-                    "response_format": {"type": "json_object"},
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": json.dumps(context_payload)},
-                    ],
-                }).encode("utf-8")
-                req = urllib.request.Request(
-                    "https://api.openai.com/v1/chat/completions",
-                    data=req_body,
-                    headers={
-                        "Content-Type": "application/json",
-                        "Authorization": f"Bearer {openai_key}",
-                    },
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=8) as resp:
-                    raw = json.loads(resp.read().decode("utf-8"))
-                txt = raw["choices"][0]["message"]["content"]
-                parsed = json.loads(txt)
-                if isinstance(parsed, dict) and parsed.get("answer"):
-                    return {
-                        **base_diag,
-                        "title": parsed.get("title") or base_diag["title"],
-                        "answer": parsed["answer"],
-                        "engine": "gpt-4o-mini+axion_diagnostics",
-                    }
-        except (urllib.error.URLError, TimeoutError, KeyError, json.JSONDecodeError, ValueError):
-            return None
-        return None
+            follow_ups = parsed.get("follow_ups")
+            if not isinstance(follow_ups, list) or not follow_ups:
+                follow_ups = base_diag.get("follow_ups", [])
 
-    def generate_response(self, message: str, mode: str = "Power", history: list = None, client_context: dict = None) -> dict:
+            return (
+                {
+                    **base_diag,
+                    "title": str(parsed.get("title") or base_diag["title"]),
+                    "answer": str(parsed["answer"]),
+                    "sections": sections or base_diag["sections"],
+                    "follow_ups": [str(q) for q in follow_ups[:3]],
+                    "provider": "google_gemini",
+                    "model": gemini_model,
+                    "fallback_used": False,
+                    "fallback_reason": None,
+                },
+                "ok",
+            )
+        except urllib.error.HTTPError as err:
+            if err.code == 429:
+                return None, "rate_limited"
+            if err.code in (400, 401, 403):
+                return None, f"auth_or_config_error_{err.code}"
+            return None, f"http_error_{err.code}"
+        except TimeoutError:
+            return None, "timeout"
+        except (urllib.error.URLError, KeyError, IndexError, json.JSONDecodeError, ValueError):
+            return None, "provider_unavailable"
+
+    def generate_response(
+        self,
+        message: str,
+        mode: str = "Power",
+        history: list = None,
+        client_context: dict = None,
+    ) -> dict:
         clean_msg = (message or "").strip()
         if not clean_msg:
-            clean_msg = "Help me understand my workout progress"
+            clean_msg = "What should I improve?"
 
         bundle = self._build_grounding_bundle(client_context or {})
-        diag = self._deterministic_response(clean_msg, mode, history or [], bundle)
-        llm_enhanced = self._try_llm_synthesis(clean_msg, mode, history or [], diag, bundle)
-        return llm_enhanced or diag
+        base_diag = self._deterministic_response(clean_msg, mode, history or [], bundle)
+        gemini_resp, reason = self._try_gemini_synthesis(
+            clean_msg, mode, history or [], base_diag, bundle
+        )
+        if gemini_resp is not None:
+            return gemini_resp
+
+        base_diag["fallback_used"] = True
+        base_diag["fallback_reason"] = reason
+        base_diag["provider"] = "deterministic_fallback"
+        base_diag["model"] = "axion_diagnostic_v2"
+        return base_diag
