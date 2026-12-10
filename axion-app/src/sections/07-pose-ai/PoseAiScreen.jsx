@@ -262,14 +262,8 @@ export default function PoseAiScreen() {
         }
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.save();
-          if (selectedRef.current.mirror) {
-            ctx.scale(-1, 1);
-            ctx.drawImage(v, -capW, 0, capW, capH);
-          } else {
-            ctx.drawImage(v, 0, 0, capW, capH);
-          }
-          ctx.restore();
+          // Keep backend landmarks in camera-native left/right coordinates.
+          ctx.drawImage(v, 0, 0, capW, capH);
 
           const blob = await new Promise((resolve) =>
             canvas.toBlob(resolve, 'image/jpeg', 0.72)

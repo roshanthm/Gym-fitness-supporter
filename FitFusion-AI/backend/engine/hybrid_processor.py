@@ -1,5 +1,7 @@
 import base64
+import math
 import pickle
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -645,9 +647,52 @@ class HybridProcessor:
         for codec in ("avc1", "mp4v"):
             writer = cv2.VideoWriter(str(save_path), cv2.VideoWriter_fourcc(*codec), fps, size)
             if writer.isOpened():
-                return writer
+                return writer, codec
             writer.release()
         raise RuntimeError(f"Could not initialize VideoWriter for {save_path}")
+
+    @staticmethod
+    def _transcode_to_h264(video_path: Path) -> bool:
+        """Replace an OpenCV MPEG-4 fallback with a broadly playable H.264 MP4."""
+        temp_path = video_path.with_name(f"{video_path.stem}.h264.tmp.mp4")
+        try:
+            import imageio_ffmpeg
+
+            ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+            subprocess.run(
+                [
+                    ffmpeg_exe,
+                    "-y",
+                    "-i",
+                    str(video_path),
+                    "-map",
+                    "0:v:0",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "ultrafast",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-movflags",
+                    "+faststart",
+                    str(temp_path),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            if not temp_path.exists() or temp_path.stat().st_size == 0:
+                return False
+            temp_path.replace(video_path)
+            return True
+        except Exception as exc:
+            print(f"H.264 transcode unavailable; retaining OpenCV output: {exc}")
+            return False
+        finally:
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def analyze_video_file(self, video_path: str, video_name_to_save: str, exercise_type: str, engine_mode: str = "auto") -> dict:
         resolved = self._resolve_engine(exercise_type, engine_mode)
@@ -657,16 +702,21 @@ class HybridProcessor:
 
         orig_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 640
         orig_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 480
-        fps = int(cap.get(cv2.CAP_PROP_FPS)) or 30
+        src_fps = float(cap.get(cv2.CAP_PROP_FPS))
+        if not math.isfinite(src_fps) or src_fps <= 0:
+            src_fps = 30.0
+        frame_stride = 3 if src_fps >= 48 else 2 if src_fps >= 24 else 1
+        output_fps = max(1.0, src_fps / frame_stride)
 
         scale = min(1.0, 640.0 / orig_w)
         out_w = max(2, int(orig_w * scale) // 2 * 2)
         out_h = max(2, int(orig_h * scale) // 2 * 2)
 
         save_path = MEDIA_DIR / video_name_to_save
-        writer = self._create_video_writer(save_path, fps, (out_w, out_h))
+        writer, writer_codec = self._create_video_writer(save_path, output_fps, (out_w, out_h))
 
         frame_count = 0
+        processed_frame_count = 0
         extra_meta = {}
         file_stem = Path(video_name_to_save).stem
         t_analyze_start = time.perf_counter()
@@ -680,8 +730,12 @@ class HybridProcessor:
                         ret, frame = cap.read()
                         if not ret:
                             break
+                        frame_idx = frame_count
                         frame_count += 1
-                        ts_sec = frame_count / fps
+                        if frame_idx % frame_stride:
+                            continue
+                        processed_frame_count += 1
+                        ts_sec = frame_idx / src_fps
                         ts = int(ts_sec)
                         if (frame.shape[1], frame.shape[0]) != (out_w, out_h):
                             frame = cv2.resize(frame, (out_w, out_h), interpolation=cv2.INTER_AREA)
@@ -723,7 +777,9 @@ class HybridProcessor:
                 else:
                     total_reps = int(counter or 0)
 
-                assessment = self._compute_session_assessment(detector, exercise_type, total_frames=frame_count)
+                assessment = self._compute_session_assessment(
+                    detector, exercise_type, total_frames=processed_frame_count
+                )
                 form_score = int(assessment["form_score"])
                 clean_reps = int(getattr(detector, "clean_counter", 0))
                 incomplete_reps = int(getattr(detector, "incomplete_counter", 0))
@@ -743,8 +799,12 @@ class HybridProcessor:
                     ret, frame = cap.read()
                     if not ret:
                         break
+                    frame_idx = frame_count
                     frame_count += 1
-                    ts_sec = frame_count / fps
+                    if frame_idx % frame_stride:
+                        continue
+                    processed_frame_count += 1
+                    ts_sec = frame_idx / src_fps
                     if (frame.shape[1], frame.shape[0]) != (out_w, out_h):
                         frame = cv2.resize(frame, (out_w, out_h), interpolation=cv2.INTER_AREA)
 
@@ -781,11 +841,16 @@ class HybridProcessor:
                 clean_reps = counter_obj.clean_counter
                 incomplete_reps = counter_obj.incomplete_counter
                 rep_records = list(counter_obj.rep_records)
-                assessment = self._compute_session_assessment(counter_obj, exercise_type, total_frames=frame_count)
+                assessment = self._compute_session_assessment(
+                    counter_obj, exercise_type, total_frames=processed_frame_count
+                )
                 form_score = int(assessment["form_score"])
         finally:
             cap.release()
             writer.release()
+
+        if writer_codec != "avc1":
+            self._transcode_to_h264(save_path)
 
         formatted_details = [
             {
@@ -797,7 +862,7 @@ class HybridProcessor:
             for d in details
         ]
 
-        avg_ms = ((time.perf_counter() - t_analyze_start) * 1000.0 / max(1, frame_count))
+        avg_ms = ((time.perf_counter() - t_analyze_start) * 1000.0 / max(1, processed_frame_count))
         res = {
             "type": exercise_type,
             "engine_used": resolved,
@@ -811,7 +876,7 @@ class HybridProcessor:
             "form_score": form_score,
             "form_assessment": assessment,
             "avg_inference_ms": round(avg_ms, 1),
-            "duration_sec": round(frame_count / fps, 1),
+            "duration_sec": round(frame_count / src_fps, 1),
             "details": formatted_details,
             "rep_records": rep_records,
         }

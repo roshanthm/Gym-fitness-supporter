@@ -209,6 +209,11 @@ export const poseApi = {
     });
   },
 
+  getDemoDownloadUrl: (demoName) => {
+    const params = new URLSearchParams({ demo_name: demoName });
+    return resolveBackendUrl(`/api/video/demo-download?${params.toString()}`);
+  },
+
   getStats: (year = null, month = null) => {
     const params = new URLSearchParams();
     if (year != null) params.set('year', String(year));

@@ -250,6 +250,23 @@ def analyze_demo(
     return JSONResponse(result)
 
 
+@app.get("/api/video/demo-download")
+def download_demo(demo_name: str = Query(...)):
+    safe_name = os.path.basename(demo_name.replace("\\", "/"))
+    allowed_demos = {"squat_demo.mp4", "bc_demo.mp4", "lunge_demo.mp4", "plank_demo.mp4"}
+    if safe_name not in allowed_demos:
+        raise HTTPException(status_code=404, detail="Demo video not found")
+
+    demo_path = DEMO_DIR / safe_name
+    if not demo_path.is_file():
+        raise HTTPException(status_code=404, detail="Demo video not found")
+    return FileResponse(
+        str(demo_path),
+        media_type="video/mp4",
+        filename=safe_name,
+    )
+
+
 @app.get("/api/video/stream")
 def stream_video(video_name: str = Query(...)):
     safe_name = os.path.basename(video_name)
