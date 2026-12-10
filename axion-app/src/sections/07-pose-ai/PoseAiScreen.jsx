@@ -236,32 +236,40 @@ export default function PoseAiScreen() {
     setActiveMode('browser');
     setCameraActive(true);
 
-    const readyPromise = new Promise((resolve, reject) => {
-      const cleanup = () => {
-        videoEl.removeEventListener('loadedmetadata', onReady);
-        videoEl.removeEventListener('loadeddata', onReady);
-        videoEl.removeEventListener('canplay', onReady);
-      };
-      const timeout = window.setTimeout(() => {
-        cleanup();
-        reject(new Error('Camera opened but produced no video frames. Check camera privacy settings and try again.'));
-      }, 5000);
-      const onReady = () => {
-        if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
-          window.clearTimeout(timeout);
+    videoEl.srcObject = stream;
+    try {
+      await videoEl.play();
+    } catch (playErr) {
+      if (playErr?.name !== 'AbortError') {
+        throw playErr;
+      }
+    }
+
+    // Give slow webcams up to 2s to expose videoWidth/videoHeight without killing the stream
+    if (!videoEl.videoWidth || !videoEl.videoHeight) {
+      await new Promise((resolve) => {
+        const deadline = window.setTimeout(() => {
           cleanup();
           resolve();
-        }
-      };
-      videoEl.addEventListener('loadedmetadata', onReady);
-      videoEl.addEventListener('loadeddata', onReady);
-      videoEl.addEventListener('canplay', onReady);
-      videoEl.srcObject = stream;
-      onReady();
-    });
-
-    await videoEl.play();
-    await readyPromise;
+        }, 2000);
+        const onReady = () => {
+          if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+            window.clearTimeout(deadline);
+            cleanup();
+            resolve();
+          }
+        };
+        const cleanup = () => {
+          videoEl.removeEventListener('loadedmetadata', onReady);
+          videoEl.removeEventListener('loadeddata', onReady);
+          videoEl.removeEventListener('playing', onReady);
+        };
+        videoEl.addEventListener('loadedmetadata', onReady);
+        videoEl.addEventListener('loadeddata', onReady);
+        videoEl.addEventListener('playing', onReady);
+        onReady();
+      });
+    }
 
     loopActiveRef.current = true;
     consecutiveErrRef.current = 0;
@@ -278,8 +286,8 @@ export default function PoseAiScreen() {
       const canvas = canvasRef.current;
       if (!v || !canvas) return;
 
-      const w = v.videoWidth || 640;
-      const h = v.videoHeight || 480;
+      const w = v.videoWidth || 0;
+      const h = v.videoHeight || 0;
       if (w > 0 && h > 0) {
         const capW = Math.min(w, 480);
         const capH = Math.max(1, Math.round((h / w) * capW));

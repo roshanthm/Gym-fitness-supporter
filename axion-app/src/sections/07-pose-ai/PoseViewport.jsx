@@ -132,7 +132,7 @@ export default function PoseViewport({
           id="pose-overlay-canvas"
           width={640}
           height={480}
-          className={`absolute inset-0 w-full h-full object-cover pointer-events-none z-20 ${
+          className={`absolute inset-0 w-full h-full object-contain pointer-events-none z-20 ${
             flags.mirror ? 'mirrored ' : ''
           }${showLiveVideo && flags?.skeleton ? '' : 'hidden'}`}
         />
