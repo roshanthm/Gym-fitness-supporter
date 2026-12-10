@@ -128,7 +128,7 @@ export const poseApi = {
     sessionId,
     engine = 'auto',
     frameBlob,
-    includeFrame = false,
+    includeFrame = true,
     signal,
   }) => {
     const params = new URLSearchParams({

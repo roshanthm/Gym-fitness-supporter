@@ -1,12 +1,7 @@
-import { useEffect, useRef } from 'react';
-
 export default function PoseViewport({
   videoRef,
   canvasRef,
   cameraActive,
-  cameraStarting = false,
-  cameraStream = null,
-  inferenceUnavailable = false,
   activeMode,
   cameraSource,
   setCameraSource,
@@ -23,105 +18,24 @@ export default function PoseViewport({
   flags,
   onToggleFlag,
   stats,
-  retainedError = null,
   isPresentation = false,
 }) {
-  const overlayCanvasRef = useRef(null);
-
+  const showAnnotatedImg =
+    cameraActive && activeMode === 'browser' && Boolean(annotatedFrame);
   const showLocalImg =
     cameraActive && activeMode === 'local' && Boolean(localStreamUrl);
-  // The native webcam preview never depends on inference response state.
-  const showLiveVideo = cameraActive && activeMode === 'browser';
+  const showRawPreview =
+    cameraActive && activeMode === 'browser' && !annotatedFrame;
 
   const isUnsupported = currentExercise && currentExercise.supported === false;
   const guidance = currentExercise?.camera_guidance;
   const missingList = Array.isArray(stats?.missing_parts) ? stats.missing_parts : [];
   const activeErrs = Array.isArray(stats?.active_errors) ? stats.active_errors : [];
-  const primaryError = activeErrs[0] || retainedError;
   const liveGuidanceText =
     stats?.camera_guidance ||
     (missingList.length > 0
       ? `Missing ${missingList.join(', ')} — step back to fit required joints.`
       : 'Ensure full-body head-to-toe visibility');
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !cameraStream || !cameraActive || activeMode !== 'browser') return;
-    if (video.srcObject !== cameraStream) video.srcObject = cameraStream;
-    video.play().catch(() => {});
-  }, [cameraStream, cameraActive, activeMode, videoRef]);
-
-  const trackingLabel = inferenceUnavailable
-    ? 'TRACKING UNAVAILABLE'
-    : !hasBackendFrame
-      ? 'CAMERA READY'
-      : poseDetected && !stats?.pose_incomplete
-        ? 'TRACKING BODY'
-        : 'DETECTING BODY';
-
-  // Draw lightweight 60fps skeleton overlay directly over the native <video> element
-  useEffect(() => {
-    const canvas = overlayCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    // Backend landmarks are normalized against the captured frame. Keep the
-    // overlay's intrinsic aspect ratio identical to that same camera frame.
-    const video = videoRef.current;
-    const capture = canvasRef.current;
-    const sourceWidth = video?.videoWidth || capture?.width || 640;
-    const sourceHeight = video?.videoHeight || capture?.height || 480;
-    const overlayWidth = Math.min(sourceWidth, 960);
-    const overlayHeight = Math.max(1, Math.round(sourceHeight * overlayWidth / sourceWidth));
-    if (canvas.width !== overlayWidth || canvas.height !== overlayHeight) {
-      canvas.width = overlayWidth;
-      canvas.height = overlayHeight;
-    }
-
-    const skel = stats?.skeleton;
-    if (!cameraActive || activeMode !== 'browser' || !flags?.skeleton || !skel?.points?.length) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      return;
-    }
-
-    const w = canvas.width;
-    const h = canvas.height;
-    ctx.clearRect(0, 0, w, h);
-
-    const pts = skel.points;
-    const edges = skel.edges || [];
-    const hasErr = Boolean(stats?.has_error);
-    const strokeCol = hasErr ? '#FF6A1A' : '#38D6B2';
-    const jointCol = hasErr ? '#FFB380' : '#FFFFFF';
-
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = strokeCol;
-
-    for (const [i, j] of edges) {
-      const p1 = pts[i];
-      const p2 = pts[j];
-      if (!p1 || !p2) continue;
-      if ((p1[2] ?? 1) < 0.35 || (p2[2] ?? 1) < 0.35) continue;
-      ctx.beginPath();
-      ctx.moveTo(p1[0] * w, p1[1] * h);
-      ctx.lineTo(p2[0] * w, p2[1] * h);
-      ctx.stroke();
-    }
-
-    for (let idx = 0; idx < pts.length; idx += 1) {
-      const pt = pts[idx];
-      if (!pt || (pt[2] ?? 1) < 0.35) continue;
-      ctx.beginPath();
-      ctx.arc(pt[0] * w, pt[1] * h, 4.2, 0, Math.PI * 2);
-      ctx.fillStyle = jointCol;
-      ctx.fill();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = strokeCol;
-      ctx.stroke();
-    }
-  }, [cameraActive, activeMode, flags?.skeleton, stats?.skeleton, stats?.has_error, videoRef, canvasRef]);
 
   return (
     <div
@@ -130,49 +44,35 @@ export default function PoseViewport({
       }`}
     >
       <div className={`pose-viewport ${isPresentation ? 'flex-1 min-h-0' : ''}`}>
-        {/* Smooth native 30-60fps browser webcam preview (always visible during Browser Cam) */}
+        {/* Raw browser webcam element (used as capture source; visible only until first annotated frame arrives) */}
         <video
           ref={videoRef}
           id="pose-webcam-video"
           autoPlay
           playsInline
           muted
-          className={`${showLiveVideo ? 'z-10 ' : 'opacity-0 pointer-events-none '}${
+          className={`${showRawPreview ? 'z-10 ' : 'opacity-0 pointer-events-none '}${
             flags.mirror ? 'mirrored' : ''
           }`}
         />
 
-        {/* Transparent 60fps skeleton overlay canvas (drawn from backend landmarks) */}
-        <canvas
-          ref={overlayCanvasRef}
-          id="pose-overlay-canvas"
-          width={640}
-          height={480}
-          className={`absolute inset-0 w-full h-full object-contain pointer-events-none z-20 ${
-            flags.mirror ? 'mirrored ' : ''
-          }${showLiveVideo && flags?.skeleton ? '' : 'hidden'}`}
-        />
-
-        {cameraActive && activeMode === 'browser' && (
-          <div className="absolute left-2.5 top-2.5 z-30 flex flex-wrap items-center gap-1.5 pointer-events-none">
-            <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold tracking-wide backdrop-blur-md border ${poseDetected && !stats?.pose_incomplete ? 'bg-emerald-950/85 border-emerald-400/50 text-emerald-200' : 'bg-amber-950/85 border-amber-400/50 text-amber-200'}`}>
-              {inferenceUnavailable ? '● TRACKING UNAVAILABLE' : `● ${trackingLabel}`}
-            </span>
-            {hasBackendFrame && <span className="px-2.5 py-1 rounded-full bg-[#0B1622]/85 border border-white/20 text-[10px] font-bold text-white backdrop-blur-md">
-              {currentExercise?.name || 'Exercise'} · {typeof stats?.counter === 'object' ? (Number(stats.counter.left_counter || 0) + Number(stats.counter.right_counter || 0)) : Number(stats?.total_reps || 0)} reps
-            </span>}
-            {stats?.diagnostics?.inference_latency_ms != null && <span className="px-2.5 py-1 rounded-full bg-[#0B1622]/85 border border-white/20 text-[10px] font-semibold text-white/85 backdrop-blur-md">{Math.round(1000 / Math.max(1, stats.diagnostics.inference_latency_ms))} AI fps</span>}
-          </div>
-        )}
-
-        {/* Offscreen frame-capture canvas (used only for JPEG capture) */}
+        {/* Offscreen frame-capture canvas (kept inside layered container, never pushed out of viewport) */}
         <canvas
           ref={canvasRef}
           id="pose-skeleton-canvas"
-          width={480}
-          height={360}
+          width={640}
+          height={480}
           className="opacity-0 pointer-events-none"
         />
+
+        {/* Real backend-annotated frame (Browser Cam) */}
+        {showAnnotatedImg && (
+          <img
+            src={annotatedFrame}
+            alt="Backend AI pose analysis stream"
+            className="z-20"
+          />
+        )}
 
         {/* Real MJPEG stream (PC Stream) */}
         {showLocalImg && (
@@ -184,24 +84,16 @@ export default function PoseViewport({
           />
         )}
 
-        {/* Live Stage & Active/Retained Form Correction Overlay on Camera */}
+        {/* Live Stage & Active Correction Overlay on Camera */}
         {cameraActive && hasBackendFrame && poseDetected && (
-          <div className="absolute top-2.5 right-2.5 z-30 flex flex-col items-end gap-1 pointer-events-none max-w-[75%]">
+          <div className="absolute top-2.5 right-2.5 z-30 flex flex-col items-end gap-1 pointer-events-none">
             <span className="px-2.5 py-0.5 rounded-full bg-[#0B1622]/85 border border-white/20 text-[10px] font-extrabold text-white tracking-wider uppercase backdrop-blur-md">
               {stats?.stage || 'TRACKING'}
             </span>
-            {primaryError && (
-              <div className="px-2.5 py-1 rounded-xl bg-[#0B1622]/90 border border-[#FF6A1A] text-right shadow-lg backdrop-blur-md">
-                <p className="text-[10px] font-extrabold text-[#FF6A1A]">
-                  ⚠ {primaryError.title || primaryError.stage}
-                  {primaryError.body_part ? ` · ${primaryError.body_part}` : ''}
-                </p>
-                {primaryError.correction && (
-                  <p className="text-[9.5px] text-white/90 leading-tight mt-0.5">
-                    {primaryError.correction}
-                  </p>
-                )}
-              </div>
+            {activeErrs.length > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-[#FF6A1A]/90 text-[10px] font-bold text-white shadow">
+                ⚠ {activeErrs[0].title || activeErrs[0].stage}
+              </span>
             )}
           </div>
         )}
@@ -213,7 +105,7 @@ export default function PoseViewport({
               🎥
             </div>
             <p className="text-[12px] font-bold text-white">
-              {cameraStarting ? 'Connecting to camera…' : isUnsupported
+              {isUnsupported
                 ? 'Exercise config invalid or unsupported'
                 : currentExercise
                 ? `Ready: ${currentExercise.name}`
@@ -277,7 +169,7 @@ export default function PoseViewport({
           <button
             id="pose-cam-toggle"
             type="button"
-            disabled={isUnsupported || cameraStarting}
+            disabled={isUnsupported}
             onClick={onToggleCamera}
             className={
               cameraActive
@@ -285,7 +177,7 @@ export default function PoseViewport({
                 : 'px-2.5 py-1 rounded-full bg-[#FF6A1A] text-white text-[10px] font-extrabold disabled:opacity-45'
             }
           >
-            {cameraActive ? '⏹ Stop Cam' : cameraStarting ? 'Connecting…' : '▶ Start Cam'}
+            {cameraActive ? '⏹ Stop Cam' : '▶ Start Cam'}
           </button>
 
           <select

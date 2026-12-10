@@ -6,9 +6,6 @@ export default function PoseTelemetryHud({
   plankHoldSec,
   cameraActive,
   savingSet,
-  retainedError = null,
-  liveSessionSummary = null,
-  onDismissSummary,
   onReset,
   onSaveSet,
 }) {
@@ -46,22 +43,10 @@ export default function PoseTelemetryHud({
 
   const activeErrors = Array.isArray(stats.active_errors) ? stats.active_errors : [];
   const errorsList = Array.isArray(stats.errors) ? stats.errors : [];
-  const baseItems =
+  const explainItems =
     activeErrors.length > 0
       ? activeErrors
-      : retainedError
-      ? [retainedError, ...errorsList.slice(0, 2).map((e) => e.explain || e)]
       : errorsList.slice(0, 3).map((e) => e.explain || e);
-  // Deduplicate by title + timestamp/stage so the feed stays readable
-  const explainItems = [];
-  const seenErrKeys = new Set();
-  for (const item of baseItems) {
-    if (!item) continue;
-    const k = `${item.title || item.stage || ''}_${item.timestamp ?? ''}`;
-    if (seenErrKeys.has(k)) continue;
-    seenErrKeys.add(k);
-    explainItems.push(item);
-  }
 
   let badgeClass =
     'px-2.5 py-1 rounded-full bg-white/10 border border-white/20 text-[10px] font-extrabold text-white/75';
@@ -208,13 +193,9 @@ export default function PoseTelemetryHud({
       {/* Explainable AI Feedback & Real Error Feed */}
       <div
         id="pose-error-feed"
-        className="max-h-[165px] overflow-y-auto no-scrollbar space-y-1.5 bg-[#0B1622]/65 rounded-xl p-2 border border-white/10 text-[10px]"
+        className="max-h-[150px] overflow-y-auto no-scrollbar space-y-1.5 bg-[#0B1622]/65 rounded-xl p-2 border border-white/10 text-[10px]"
       >
-        {cameraActive && (!stats.pose_detected || stats.pose_incomplete) ? (
-          <p className="text-amber-200/90 font-semibold">
-            Unable to assess — keep required joints visible in frame.
-          </p>
-        ) : explainItems.length === 0 ? (
+        {explainItems.length === 0 ? (
           <p className="text-white/60">
             {cameraActive
               ? 'No posture mistakes detected in current set.'
@@ -234,15 +215,12 @@ export default function PoseTelemetryHud({
                   <span className="text-[9px] text-white/65 tabular-nums">
                     {item.confidence != null
                       ? `${Math.round(Number(item.confidence) * 100)}% conf`
-                      : item.rep != null
-                      ? `Rep ${item.rep}`
                       : `${item.timestamp ?? 0}s`}
                   </span>
                 </div>
                 {item.body_part && (
                   <p className="text-[9px] text-white/75">
-                    Where: <strong className="text-white">{item.body_part}</strong>
-                    {item.phase ? ` · Phase: ${item.phase}` : ''}
+                    Body part: <strong className="text-white">{item.body_part}</strong>
                   </p>
                 )}
                 {hasExplain && item.measured_label && (
@@ -253,7 +231,7 @@ export default function PoseTelemetryHud({
                 )}
                 {item.correction && (
                   <p className="text-[9.5px] text-emerald-200/90 leading-snug">
-                    Improve: {item.correction}
+                    Fix: {item.correction}
                   </p>
                 )}
               </div>
@@ -261,47 +239,6 @@ export default function PoseTelemetryHud({
           })
         )}
       </div>
-
-      {/* Post-Session Summary Card (after Finish & Save Set) */}
-      {liveSessionSummary && (
-        <div
-          id="pose-live-session-summary"
-          className="rounded-xl bg-emerald-500/10 border border-emerald-400/35 p-2.5 space-y-1.5 text-[10px]"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-extrabold uppercase tracking-wider text-emerald-300 text-[9.5px]">
-              Session Saved · {liveSessionSummary.exerciseName}
-            </span>
-            {onDismissSummary && (
-              <button
-                type="button"
-                onClick={onDismissSummary}
-                className="text-white/55 hover:text-white text-[10px] font-bold"
-              >
-                ×
-              </button>
-            )}
-          </div>
-          <p className="text-white/90 font-semibold tabular-nums">
-            {liveSessionSummary.isPlank
-              ? `${liveSessionSummary.holdSec.toFixed(1)}s hold`
-              : `${liveSessionSummary.totalReps} reps (${liveSessionSummary.imperfectReps} with form issues)`}{' '}
-            · Score {liveSessionSummary.formScore}/100
-          </p>
-          {liveSessionSummary.topMistakes?.length > 0 ? (
-            <ul className="space-y-1 text-white/80">
-              {liveSessionSummary.topMistakes.slice(0, 3).map((m, i) => (
-                <li key={i} className="leading-snug">
-                  <strong className="text-[#FF6A1A]">{m.title}</strong> ({m.count}x
-                  {m.bodyPart ? `, ${m.bodyPart}` : ''}): {m.correction || 'Focus on alignment.'}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-emerald-200/85">Clean session — no recurring form issues logged.</p>
-          )}
-        </div>
-      )}
 
       {/* Reset & Save Real Set */}
       <div className="flex items-center justify-between gap-1.5 pt-0.5">

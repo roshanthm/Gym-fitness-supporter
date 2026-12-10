@@ -241,25 +241,15 @@ export default function PoseVideoReview({
             />
           </label>
           {DEMO_VIDEOS.map((d) => (
-            <div key={d.demo} className="inline-flex items-center rounded-full border border-[#FF6A1A]/45 bg-[#FF6A1A]/15 overflow-hidden">
-              <button
-                type="button"
-                disabled={isProcessing}
-                onClick={() => runDemo(d)}
-                className="px-2.5 py-1.5 hover:bg-[#FF6A1A]/10 text-[10px] font-bold text-[#FF6A1A] whitespace-nowrap disabled:opacity-45 transition"
-              >
-                Demo: {d.label.replace(' Demo', '')}
-              </button>
-              <a
-                href={poseApi.getDemoDownloadUrl(d.demo)}
-                download={d.demo}
-                title={`Download ${d.label} clip`}
-                aria-label={`Download ${d.label} clip`}
-                className="px-2 py-1.5 border-l border-[#FF6A1A]/30 text-[10px] font-bold text-white/75 hover:text-white hover:bg-white/10 transition"
-              >
-                ↓
-              </a>
-            </div>
+            <button
+              key={d.demo}
+              type="button"
+              disabled={isProcessing}
+              onClick={() => runDemo(d)}
+              className="px-2.5 py-1.5 rounded-full bg-[#FF6A1A]/15 hover:bg-[#FF6A1A]/25 border border-[#FF6A1A]/45 text-[10px] font-bold text-[#FF6A1A] whitespace-nowrap disabled:opacity-45 transition"
+            >
+              Demo: {d.label.replace(' Demo', '')}
+            </button>
           ))}
         </div>
       </div>

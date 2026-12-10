@@ -76,8 +76,6 @@ export default function PoseAiScreen() {
   const [cameraSource, setCameraSource] = useState('browser'); // 'browser' | 'pc_stream'
 
   const [cameraActive, setCameraActive] = useState(false);
-  const [cameraStarting, setCameraStarting] = useState(false);
-  const [inferenceUnavailable, setInferenceUnavailable] = useState(false);
   const [activeMode, setActiveMode] = useState(null); // 'browser' | 'local' | null
   const [annotatedFrame, setAnnotatedFrame] = useState('');
   const [localStreamUrl, setLocalStreamUrl] = useState('');
@@ -93,8 +91,6 @@ export default function PoseAiScreen() {
   const [showBackendInput, setShowBackendInput] = useState(false);
   const [backendUrlInput, setBackendUrlInput] = useState(() => getApiBaseUrl());
   const [presentationPane, setPresentationPane] = useState('live'); // 'live' | 'video'
-  const [retainedError, setRetainedError] = useState(null);
-  const [liveSessionSummary, setLiveSessionSummary] = useState(null);
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -107,8 +103,6 @@ export default function PoseAiScreen() {
   const requestSeqRef = useRef(0);
   const inFlightRef = useRef(false);
   const consecutiveErrRef = useRef(0);
-  const retainedErrUntilRef = useRef(0);
-  const cameraStartingRef = useRef(false);
 
   const prevRepsRef = useRef(0);
   const prevPoseIdRef = useRef(selectedPoseId);
@@ -167,7 +161,6 @@ export default function PoseAiScreen() {
     const prevSid = sessionIdRef.current;
     setCameraActive(false);
     setActiveMode(null);
-    setInferenceUnavailable(false);
     setReconnecting(false);
     setLocalStreamUrl('');
 
@@ -225,12 +218,6 @@ export default function PoseAiScreen() {
       audio: false,
     });
     streamRef.current = stream;
-    stream.getVideoTracks().forEach((track) => {
-      track.addEventListener('ended', () => {
-        setViewportError('Camera disconnected. Check the device connection and restart the camera.');
-        stopPoseCamera();
-      }, { once: true });
-    });
 
     const videoEl = videoRef.current;
     if (!videoEl) {
@@ -238,50 +225,14 @@ export default function PoseAiScreen() {
       throw new Error('Video viewport not ready.');
     }
 
+    videoEl.srcObject = stream;
+    await videoEl.play();
+
     setAnnotatedFrame('');
     setHasBackendFrame(false);
     setReconnecting(false);
-    videoEl.srcObject = stream;
-    try {
-      await videoEl.play();
-    } catch (playErr) {
-      if (playErr?.name !== 'AbortError') {
-        throw playErr;
-      }
-    }
-
-    // Do not announce a working camera or start inference until real frames exist.
-    if (!videoEl.videoWidth || !videoEl.videoHeight) {
-      await new Promise((resolve, reject) => {
-        const deadline = window.setTimeout(() => {
-          cleanup();
-          reject(new Error('Camera permission was granted, but no video frames arrived. Check that the camera is not in use by another app.'));
-        }, 5000);
-        const onReady = () => {
-          if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
-            window.clearTimeout(deadline);
-            cleanup();
-            resolve();
-          }
-        };
-        const cleanup = () => {
-          window.clearTimeout(deadline);
-          videoEl.removeEventListener('loadedmetadata', onReady);
-          videoEl.removeEventListener('loadeddata', onReady);
-          videoEl.removeEventListener('playing', onReady);
-        };
-        videoEl.addEventListener('loadedmetadata', onReady);
-        videoEl.addEventListener('loadeddata', onReady);
-        videoEl.addEventListener('playing', onReady);
-        onReady();
-      });
-    }
-
-    // Publish the active preview only after the video element has real frames.
     setActiveMode('browser');
     setCameraActive(true);
-    setInferenceUnavailable(false);
-
     loopActiveRef.current = true;
     consecutiveErrRef.current = 0;
     const seqAtStart = ++requestSeqRef.current;
@@ -297,22 +248,24 @@ export default function PoseAiScreen() {
       const canvas = canvasRef.current;
       if (!v || !canvas) return;
 
-      const w = v.videoWidth || 0;
-      const h = v.videoHeight || 0;
+      const w = v.videoWidth || 640;
+      const h = v.videoHeight || 480;
       if (w > 0 && h > 0) {
-        const capW = Math.min(w, 480);
-        const capH = Math.max(1, Math.round((h / w) * capW));
-        if (canvas.width !== capW || canvas.height !== capH) {
-          canvas.width = capW;
-          canvas.height = capH;
-        }
+        canvas.width = w;
+        canvas.height = h;
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          // Keep backend landmarks in camera-native left/right coordinates.
-          ctx.drawImage(v, 0, 0, capW, capH);
+          ctx.save();
+          if (selectedRef.current.mirror) {
+            ctx.scale(-1, 1);
+            ctx.drawImage(v, -w, 0, w, h);
+          } else {
+            ctx.drawImage(v, 0, 0, w, h);
+          }
+          ctx.restore();
 
           const blob = await new Promise((resolve) =>
-            canvas.toBlob(resolve, 'image/jpeg', 0.72)
+            canvas.toBlob(resolve, 'image/jpeg', 0.78)
           );
 
           if (blob && loopActiveRef.current && seqAtStart === requestSeqRef.current) {
@@ -326,45 +279,27 @@ export default function PoseAiScreen() {
                 sessionId: sessionIdRef.current,
                 engine: selectedRef.current.engineMode,
                 frameBlob: blob,
-                includeFrame: false,
                 signal: ctrl.signal,
               });
 
               if (loopActiveRef.current && seqAtStart === requestSeqRef.current) {
                 consecutiveErrRef.current = 0;
                 setReconnecting(false);
-                setInferenceUnavailable(false);
                 if (data.frame) setAnnotatedFrame(data.frame);
                 setHasBackendFrame(true);
                 setStats(data);
                 setViewportError('');
-
-                // Retain detected active error for 3.2s so feedback never flickers away mid-rep
-                const nowMs = Date.now();
-                if (!data.pose_detected || data.pose_incomplete) {
-                  setRetainedError(null);
-                  retainedErrUntilRef.current = 0;
-                } else if (Array.isArray(data.active_errors) && data.active_errors.length > 0) {
-                  setRetainedError({
-                    ...data.active_errors[0],
-                    rep: data.total_reps != null ? Number(data.total_reps) + 1 : undefined,
-                    phase: data.stage || undefined,
-                  });
-                  retainedErrUntilRef.current = nowMs + 3200;
-                } else if (nowMs > retainedErrUntilRef.current) {
-                  setRetainedError(null);
-                }
               }
             } catch (err) {
               if (err?.name !== 'AbortError' && loopActiveRef.current) {
                 consecutiveErrRef.current += 1;
-                setReconnecting(true);
-                if (consecutiveErrRef.current >= 3) {
-                  setInferenceUnavailable(true);
-                  setHasBackendFrame(false);
-                  setRetainedError(null);
-                  setStats((previous) => ({ ...previous, pose_detected: false, pose_incomplete: true, skeleton: null, has_error: false, active_errors: [] }));
-                  setViewportError(err.message || 'Backend pose analysis reconnecting...');
+                if (consecutiveErrRef.current < 3) {
+                  setReconnecting(true);
+                } else {
+                  setReconnecting(false);
+                  setViewportError(err.message || 'Backend pose analysis failed.');
+                  await stopPoseCamera();
+                  return;
                 }
               }
             } finally {
@@ -375,8 +310,7 @@ export default function PoseAiScreen() {
       }
 
       if (loopActiveRef.current && seqAtStart === requestSeqRef.current) {
-        const backoff = consecutiveErrRef.current >= 3 ? 1200 : consecutiveErrRef.current > 0 ? 400 : 35;
-        frameTimerRef.current = setTimeout(tick, backoff);
+        frameTimerRef.current = setTimeout(tick, consecutiveErrRef.current > 0 ? 350 : 35);
       }
     };
 
@@ -414,45 +348,39 @@ export default function PoseAiScreen() {
   }, [stopPoseCamera]);
 
   const startPoseCamera = useCallback(async () => {
-    if (cameraStartingRef.current) return;
     setViewportError('');
-    const knownBackendExercise = ['squat', 'bicep_curl', 'lunge', 'plank', 'pushup', 'situp', 'lateral_raise', 'overhead_press', 'leg_raise', 'knee_raise', 'knee_press', 'crunch', 'pullup'].includes(selectedPoseId);
-    if ((!currentExercise && !knownBackendExercise) || currentExercise?.supported === false) {
+    if (!currentExercise || currentExercise.supported === false) {
       setViewportError('Selected exercise is unavailable or has an invalid config.');
       return;
     }
 
-    cameraStartingRef.current = true;
-    setCameraStarting(true);
+    await stopPoseCamera();
+    sessionIdRef.current = createSessionId();
+    prevRepsRef.current = 0;
+
+    if (
+      workoutSession?.status === 'in_progress' &&
+      workoutSession.exercises?.[workoutSession.currentExIdx]?.poseId === selectedPoseId
+    ) {
+      setWorkoutPhaseTracking();
+    }
+
+    if (cameraSource === 'pc_stream') {
+      startLocalStream();
+      return;
+    }
+
     try {
-      if (streamRef.current || loopActiveRef.current || activeMode === 'local') {
-        await stopPoseCamera();
-      }
-      sessionIdRef.current = createSessionId();
-      prevRepsRef.current = 0;
-
-      if (
-        workoutSession?.status === 'in_progress' &&
-        workoutSession.exercises?.[workoutSession.currentExIdx]?.poseId === selectedPoseId
-      ) setWorkoutPhaseTracking();
-
-      if (cameraSource === 'pc_stream') {
-        startLocalStream();
-        return;
-      }
-
       await startBrowserWebcam();
     } catch (err) {
-        setViewportError(err?.name === 'NotAllowedError'
+      setViewportError(
+        err?.name === 'NotAllowedError'
           ? 'Camera permission denied. Allow webcam access or switch to PC Stream.'
-          : err.message || 'Failed to start browser webcam.');
-        await stopPoseCamera();
-    } finally {
-      cameraStartingRef.current = false;
-      setCameraStarting(false);
+          : err.message || 'Failed to start browser webcam.'
+      );
+      await stopPoseCamera();
     }
   }, [
-    activeMode,
     cameraSource,
     currentExercise,
     selectedPoseId,
@@ -473,26 +401,18 @@ export default function PoseAiScreen() {
   useEffect(() => {
     if (prevPoseIdRef.current === selectedPoseId) return;
     prevPoseIdRef.current = selectedPoseId;
-    // Changing exercise invalidates the current inference request, but must not
-    // tear down a healthy browser camera preview. The existing frame loop will
-    // continue with selectedRef's new exercise on its next tick.
-    if (cameraActive && activeMode === 'browser') {
-      abortCtrlRef.current?.abort();
-    } else {
-      stopPoseCamera();
-    }
+    stopPoseCamera();
     sessionIdRef.current = createSessionId();
     setViewportError('');
     setAnnotatedFrame('');
     setHasBackendFrame(false);
-    setInferenceUnavailable(false);
     prevRepsRef.current = 0;
     setStats({
       ...EMPTY_STATS,
       engine: currentExercise?.default_engine || 'hybrid',
       counter: selectedPoseId === 'bicep_curl' ? { left_counter: 0, right_counter: 0 } : 0,
     });
-  }, [selectedPoseId, currentExercise, stopPoseCamera, cameraActive, activeMode]);
+  }, [selectedPoseId, currentExercise, stopPoseCamera]);
 
   // Guided workout automatic set completion when real Pose AI count reaches target
   useEffect(() => {
@@ -554,7 +474,6 @@ export default function PoseAiScreen() {
       return;
     }
     setLatestRealtimeSnapshot({
-      session_id: sessionIdRef.current,
       exercise: selectedPoseId,
       exercise_name: currentExercise?.name || selectedPoseId,
       engine: stats.engine,
@@ -565,10 +484,8 @@ export default function PoseAiScreen() {
       correct_hold_sec: Number(stats.correct_hold_sec || 0),
       form_score: Number(stats.form_score || 0),
       form_assessment: stats.form_assessment || null,
-      confidence: stats.form_assessment?.detection_confidence ?? stats.diagnostics?.landmark_confidence ?? null,
       total_errors: Number(stats.total_errors || 0),
-      errors: Array.isArray(stats.errors) ? stats.errors.slice(0, 15) : [],
-      rep_records: Array.isArray(stats.rep_records) ? stats.rep_records.slice(-20) : [],
+      errors: Array.isArray(stats.errors) ? stats.errors.slice(0, 6) : [],
       active_errors: Array.isArray(stats.active_errors) ? stats.active_errors : [],
       updated_at: new Date().toISOString(),
     });
@@ -653,16 +570,15 @@ export default function PoseAiScreen() {
       showToast(`${ex.name} has an invalid backend config.`);
       return;
     }
-    if (cameraActive && activeMode === 'local') {
+    const wasActive = cameraActive;
+    if (wasActive) {
       await stopPoseCamera();
     }
     prevPoseIdRef.current = ex.id;
     syncExerciseForPose(ex.id);
-    sessionIdRef.current = createSessionId();
     setViewportError('');
     setAnnotatedFrame('');
     setHasBackendFrame(false);
-    setRetainedError(null);
     prevRepsRef.current = 0;
     setStats({
       ...EMPTY_STATS,
@@ -760,54 +676,6 @@ export default function PoseAiScreen() {
         targetScreen: 7,
       });
 
-      // Build post-session summary and persist final camera snapshot before resetting
-      const errList = Array.isArray(stats.errors) ? stats.errors : [];
-      const mistakeMap = {};
-      for (const e of errList) {
-        const exp = e?.explain || e || {};
-        const title = exp.title || e?.stage || 'Form issue';
-        if (!mistakeMap[title]) {
-          mistakeMap[title] = {
-            title,
-            count: 0,
-            bodyPart: exp.body_part || '',
-            correction: exp.correction || '',
-          };
-        }
-        mistakeMap[title].count += 1;
-      }
-      const cleanR = Number(stats.clean_reps ?? 0);
-      const totalR = Number(stats.total_reps ?? count);
-      setLiveSessionSummary({
-        exerciseName: currentExercise?.name || selectedPoseId,
-        isPlank: selectedPoseId === 'plank',
-        holdSec: Number(stats.hold_sec ?? count),
-        totalReps: totalR,
-        cleanReps: cleanR,
-        imperfectReps: Math.max(0, totalR - cleanR),
-        formScore: Number(stats.form_assessment?.form_score ?? stats.form_score ?? 0),
-        topMistakes: Object.values(mistakeMap).sort((a, b) => b.count - a.count),
-      });
-
-      setLatestRealtimeSnapshot({
-        session_id: sessionIdRef.current,
-        savedAt: new Date().toISOString(),
-        exercise: selectedPoseId,
-        exercise_name: currentExercise?.name || selectedPoseId,
-        engine: stats.engine,
-        total_reps: totalR,
-        clean_reps: cleanR,
-        incomplete_reps: Number(stats.incomplete_reps || 0),
-        hold_sec: Number(stats.hold_sec || 0),
-        correct_hold_sec: Number(stats.correct_hold_sec || 0),
-        form_score: Number(stats.form_assessment?.form_score ?? stats.form_score ?? 0),
-        form_assessment: stats.form_assessment || null,
-        confidence: stats.form_assessment?.detection_confidence ?? stats.diagnostics?.landmark_confidence ?? null,
-        total_errors: Number(stats.total_errors || errList.length),
-        errors: errList.slice(0, 20),
-        rep_records: Array.isArray(stats.rep_records) ? stats.rep_records.slice(-20) : [],
-      });
-
       refreshStats();
 
       showToast(
@@ -815,7 +683,6 @@ export default function PoseAiScreen() {
           saved?.goal_percentage ?? 0
         }% daily goal)!`
       );
-      setRetainedError(null);
       await resetPoseSession(true);
     } catch (err) {
       setViewportError(err.message || 'Failed to record set to backend.');
@@ -898,9 +765,6 @@ export default function PoseAiScreen() {
       videoRef={videoRef}
       canvasRef={canvasRef}
       cameraActive={cameraActive}
-      cameraStarting={cameraStarting}
-      cameraStream={streamRef.current}
-      inferenceUnavailable={inferenceUnavailable}
       activeMode={activeMode}
       cameraSource={cameraSource}
       setCameraSource={setCameraSource}
@@ -914,10 +778,9 @@ export default function PoseAiScreen() {
       poseDetected={Boolean(stats.pose_detected)}
       hasBackendFrame={hasBackendFrame}
       viewportError={viewportError}
-      flags={{ mirror, audio: poseAudioEnabled, voice, skeleton: true }}
+      flags={{ mirror, audio: poseAudioEnabled, voice }}
       onToggleFlag={handleToggleFlag}
       stats={stats}
-      retainedError={retainedError}
       isPresentation={viewMode === 'presentation'}
     />
   );
@@ -929,13 +792,7 @@ export default function PoseAiScreen() {
       plankHoldSec={Number(stats.hold_sec || 0)}
       cameraActive={cameraActive}
       savingSet={savingSet}
-      retainedError={retainedError}
-      liveSessionSummary={liveSessionSummary}
-      onDismissSummary={() => setLiveSessionSummary(null)}
-      onReset={() => {
-        setRetainedError(null);
-        resetPoseSession(false);
-      }}
+      onReset={() => resetPoseSession(false)}
       onSaveSet={savePoseSet}
     />
   );
@@ -1113,9 +970,9 @@ export default function PoseAiScreen() {
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setActiveScreen(2)}
+                  onClick={() => setActiveScreen(4)}
                   className="w-9 h-9 rounded-full glass-btn flex items-center justify-center text-white/90"
-                  title="Back to Activity"
+                  title="Back to Workouts"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
