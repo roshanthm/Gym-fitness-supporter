@@ -4,6 +4,7 @@ export default function PoseViewport({
   videoRef,
   canvasRef,
   cameraActive,
+  cameraStarting = false,
   activeMode,
   cameraSource,
   setCameraSource,
@@ -205,7 +206,7 @@ export default function PoseViewport({
               🎥
             </div>
             <p className="text-[12px] font-bold text-white">
-              {isUnsupported
+              {cameraStarting ? 'Connecting to camera…' : isUnsupported
                 ? 'Exercise config invalid or unsupported'
                 : currentExercise
                 ? `Ready: ${currentExercise.name}`
@@ -269,7 +270,7 @@ export default function PoseViewport({
           <button
             id="pose-cam-toggle"
             type="button"
-            disabled={isUnsupported}
+            disabled={isUnsupported || cameraStarting}
             onClick={onToggleCamera}
             className={
               cameraActive
@@ -277,7 +278,7 @@ export default function PoseViewport({
                 : 'px-2.5 py-1 rounded-full bg-[#FF6A1A] text-white text-[10px] font-extrabold disabled:opacity-45'
             }
           >
-            {cameraActive ? '⏹ Stop Cam' : '▶ Start Cam'}
+            {cameraActive ? '⏹ Stop Cam' : cameraStarting ? 'Connecting…' : '▶ Start Cam'}
           </button>
 
           <select

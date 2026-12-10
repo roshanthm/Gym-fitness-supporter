@@ -76,6 +76,7 @@ export default function PoseAiScreen() {
   const [cameraSource, setCameraSource] = useState('browser'); // 'browser' | 'pc_stream'
 
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
   const [activeMode, setActiveMode] = useState(null); // 'browser' | 'local' | null
   const [annotatedFrame, setAnnotatedFrame] = useState('');
   const [localStreamUrl, setLocalStreamUrl] = useState('');
@@ -230,6 +231,20 @@ export default function PoseAiScreen() {
 
     videoEl.srcObject = stream;
     await videoEl.play();
+    if (videoEl.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !videoEl.videoWidth) {
+      await new Promise((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error('Camera opened but produced no video frames. Check camera privacy settings and try again.')), 5000);
+        const onReady = () => {
+          if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+            window.clearTimeout(timeout);
+            videoEl.removeEventListener('loadeddata', onReady);
+            resolve();
+          }
+        };
+        videoEl.addEventListener('loadeddata', onReady);
+        onReady();
+      });
+    }
 
     setAnnotatedFrame('');
     setHasBackendFrame(false);
@@ -372,31 +387,30 @@ export default function PoseAiScreen() {
       return;
     }
 
-    await stopPoseCamera();
-    sessionIdRef.current = createSessionId();
-    prevRepsRef.current = 0;
-
-    if (
-      workoutSession?.status === 'in_progress' &&
-      workoutSession.exercises?.[workoutSession.currentExIdx]?.poseId === selectedPoseId
-    ) {
-      setWorkoutPhaseTracking();
-    }
-
-    if (cameraSource === 'pc_stream') {
-      startLocalStream();
-      return;
-    }
-
+    setCameraStarting(true);
     try {
+      await stopPoseCamera();
+      sessionIdRef.current = createSessionId();
+      prevRepsRef.current = 0;
+
+      if (
+        workoutSession?.status === 'in_progress' &&
+        workoutSession.exercises?.[workoutSession.currentExIdx]?.poseId === selectedPoseId
+      ) setWorkoutPhaseTracking();
+
+      if (cameraSource === 'pc_stream') {
+        startLocalStream();
+        return;
+      }
+
       await startBrowserWebcam();
     } catch (err) {
-      setViewportError(
-        err?.name === 'NotAllowedError'
+        setViewportError(err?.name === 'NotAllowedError'
           ? 'Camera permission denied. Allow webcam access or switch to PC Stream.'
-          : err.message || 'Failed to start browser webcam.'
-      );
-      await stopPoseCamera();
+          : err.message || 'Failed to start browser webcam.');
+        await stopPoseCamera();
+    } finally {
+      setCameraStarting(false);
     }
   }, [
     cameraSource,
@@ -835,6 +849,7 @@ export default function PoseAiScreen() {
       videoRef={videoRef}
       canvasRef={canvasRef}
       cameraActive={cameraActive}
+      cameraStarting={cameraStarting}
       activeMode={activeMode}
       cameraSource={cameraSource}
       setCameraSource={setCameraSource}

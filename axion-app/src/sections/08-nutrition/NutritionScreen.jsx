@@ -9,6 +9,18 @@ const PICKS = [
   { title: 'Protein made simple', note: 'Build satisfying plates with every meal', image: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=700&q=85', tint: 'orange' },
   { title: 'A brighter breakfast', note: 'Start your morning with something good', image: 'https://images.unsplash.com/photo-1490645935967-10de6ba17061?auto=format&fit=crop&w=700&q=85', tint: 'blue' },
 ];
+const FOODS = [
+  ['Avocado toast', 'Breakfast', 320, 12, 34, 16, 'photo-1525351484163-7529414344d8'],
+  ['Berry yogurt bowl', 'Breakfast', 285, 22, 38, 6, 'photo-1488477181946-6428a0291777'],
+  ['Oatmeal & berries', 'Breakfast', 310, 11, 52, 7, 'photo-1517673132405-a56a62b18caf'],
+  ['Grilled chicken salad', 'Lunch', 420, 38, 32, 15, 'photo-1512621776951-a57141f2eefd'],
+  ['Salmon grain bowl', 'Lunch', 510, 34, 48, 20, 'photo-1467003909585-2f8a72700288'],
+  ['Mediterranean plate', 'Lunch', 465, 21, 52, 19, 'photo-1547592180-85f173990554'],
+  ['Roasted veggie bowl', 'Dinner', 390, 16, 55, 12, 'photo-1540420773420-3366772f4999'],
+  ['Lean steak & greens', 'Dinner', 530, 42, 30, 25, 'photo-1546833999-b9f581a1996d'],
+  ['Apple & almond butter', 'Snack', 210, 5, 26, 11, 'photo-1568702846914-96b305d2aaeb'],
+  ['Cottage cheese & fruit', 'Snack', 185, 20, 21, 3, 'photo-1490645935967-10de6ba17061'],
+].map(([name, category, kcal, protein, carbs, fat, photo], index) => ({ name, category, kcal, protein, carbs, fat, quantity: '1 serving', image: `https://images.unsplash.com/${photo}?auto=format&fit=crop&w=480&q=80`, id: `food-${index}` }));
 const EMPTY = { meals: [], water: 0 };
 
 function readData() {
@@ -29,6 +41,10 @@ export default function NutritionScreen() {
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} }, [data]);
   const totals = useMemo(() => data.meals.reduce((t, m) => ({ kcal: t.kcal + +m.kcal, protein: t.protein + +m.protein, carbs: t.carbs + +m.carbs, fat: t.fat + +m.fat }), { kcal: 0, protein: 0, carbs: 0, fat: 0 }), [data.meals]);
   const shown = category === 'All' ? data.meals : data.meals.filter((m) => m.category === category);
+  const foodPicks = category === 'All' ? FOODS : FOODS.filter((food) => food.category === category);
+  function quickAdd(food) {
+    setData((d) => ({ ...d, meals: [{ ...food, id: crypto.randomUUID(), time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }, ...d.meals] }));
+  }
   function saveMeal(e) {
     e.preventDefault();
     if (!form.name.trim()) return;
@@ -50,6 +66,7 @@ export default function NutritionScreen() {
         <div className="nutrition-grid"><section className="nutrition-card nutrition-macros"><div className="nutrition-card-head"><div><h2>Macronutrients</h2><p>Daily intake against your targets</p></div><span className="nutrition-tag">TODAY</span></div>{macros.map(([name, value, goal, color]) => <div className="nutrition-macro" key={name}><div><b>{name}</b><span>{value}g <i>/ {goal}g</i></span></div><Progress value={value} goal={goal} color={color}/></div>)}</section>
           <section className="nutrition-card nutrition-water"><div className="nutrition-card-head"><div><h2>Water</h2><p>Hydration goal · 2.5 L</p></div><span className="nutrition-water-icon">◌</span></div><div className="nutrition-number">{(data.water / 1000).toFixed(1)} <small>/ 2.5 L</small></div><Progress value={data.water} goal={GOALS.water} color="#64b5ff"/><div className="nutrition-water-actions"><span>{Math.max(0, GOALS.water - data.water)} ml left</span><button onClick={() => setData((d) => ({ ...d, water: d.water + 250 }))}>+ 250 ml</button><button onClick={() => setData((d) => ({ ...d, water: d.water + 500 }))}>+ 500 ml</button></div></section>
         </div>
+        <section className="nutrition-catalog"><div className="nutrition-catalog-heading"><div><span>QUICK ADD · ESTIMATED VALUES</span><h2>Good things to eat</h2><p>Tap a dish to add its sample nutrition to today’s log.</p></div><span className="nutrition-catalog-count">{foodPicks.length} ideas</span></div><div className="nutrition-food-grid">{foodPicks.map((food) => <article className="nutrition-food-card" key={food.id}><img src={food.image} alt={food.name} loading="lazy"/><div className="nutrition-food-body"><span>{food.category}</span><b>{food.name}</b><small>{food.kcal} kcal · P {food.protein}g · C {food.carbs}g · F {food.fat}g</small><button onClick={() => quickAdd(food)}>＋ Add to log</button></div></article>)}</div></section>
         <section className="nutrition-card nutrition-meals"><div className="nutrition-card-head nutrition-meals-head"><div><h2>Meal tracker</h2><p>Log what you eat to update your daily totals.</p></div><button className="nutrition-primary" onClick={() => { setForm({ name: '', category: category === 'All' ? 'Breakfast' : category, quantity: '1 serving', kcal: '', protein: '', carbs: '', fat: '' }); setModal({}); }}>＋ Add food</button></div><div className="nutrition-categories">{CATEGORIES.map((c) => <button className={category === c ? 'selected' : ''} key={c} onClick={() => setCategory(c)}>{c}</button>)}</div>{shown.length ? <div className="nutrition-meal-list">{shown.map((m) => <article className="nutrition-meal" key={m.id}><span className="nutrition-meal-icon">{m.category === 'Breakfast' ? '◒' : m.category === 'Lunch' ? '◉' : m.category === 'Dinner' ? '◐' : '✳'}</span><div className="nutrition-meal-info"><b>{m.name}</b><span>{m.category} · {m.quantity} · {m.time}</span></div><div className="nutrition-meal-macros">P {m.protein}g · C {m.carbs}g · F {m.fat}g</div><strong>{m.kcal} <small>kcal</small></strong><button aria-label={`Edit ${m.name}`} onClick={() => { setForm(m); setModal(m); }}>Edit</button><button aria-label={`Delete ${m.name}`} onClick={() => setData((d) => ({ ...d, meals: d.meals.filter((x) => x.id !== m.id) }))}>×</button></article>)}</div> : <div className="nutrition-empty"><span>＋</span><b>No food logged {category === 'All' ? 'yet' : `for ${category.toLowerCase()}`}</b><p>Add a meal with nutrition values to see your daily progress.</p><button onClick={() => { setForm({ ...form, category: category === 'All' ? 'Breakfast' : category }); setModal({}); }}>Add your first food</button></div>}</section>
         <section className="nutrition-insight"><span>✦</span><div><b>Your nutrition insight</b><p>{totals.protein < GOALS.protein ? `You have ${GOALS.protein - totals.protein}g protein left to reach today's target. Consider adding a protein-rich food to your next meal.` : 'You have reached your protein target for today. Keep your meals balanced and stay hydrated.'}</p></div><small>Based on entries you log</small></section>
         <footer className="nutrition-footnote">Nutrition values are entered by you and saved in this browser. Targets are editable in a future update.</footer>
