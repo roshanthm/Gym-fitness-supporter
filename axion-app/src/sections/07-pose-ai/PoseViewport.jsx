@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+
 export default function PoseViewport({
   videoRef,
   canvasRef,
@@ -20,12 +22,63 @@ export default function PoseViewport({
   stats,
   isPresentation = false,
 }) {
+  const overlayCanvasRef = useRef(null);
+
   const showAnnotatedImg =
-    cameraActive && activeMode === 'browser' && Boolean(annotatedFrame);
+    cameraActive && activeMode === 'browser' && Boolean(annotatedFrame) && !stats?.skeleton;
   const showLocalImg =
     cameraActive && activeMode === 'local' && Boolean(localStreamUrl);
-  const showRawPreview =
-    cameraActive && activeMode === 'browser' && !annotatedFrame;
+  const showLiveVideo = cameraActive && activeMode === 'browser' && !showAnnotatedImg;
+
+  useEffect(() => {
+    const canvas = overlayCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const skel = stats?.skeleton;
+    if (!cameraActive || activeMode !== 'browser' || !flags?.skeleton || !skel?.points?.length) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const pts = skel.points;
+    const edges = skel.edges || [];
+    const hasErr = Boolean(stats?.has_error);
+    const strokeCol = hasErr ? '#FF6A1A' : '#38D6B2';
+    const jointCol = hasErr ? '#FFB380' : '#FFFFFF';
+
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = strokeCol;
+
+    for (const [i, j] of edges) {
+      const p1 = pts[i];
+      const p2 = pts[j];
+      if (!p1 || !p2) continue;
+      if ((p1[2] ?? 1) < 0.35 || (p2[2] ?? 1) < 0.35) continue;
+      ctx.beginPath();
+      ctx.moveTo(p1[0] * w, p1[1] * h);
+      ctx.lineTo(p2[0] * w, p2[1] * h);
+      ctx.stroke();
+    }
+
+    for (let idx = 0; idx < pts.length; idx += 1) {
+      const pt = pts[idx];
+      if (!pt || (pt[2] ?? 1) < 0.35) continue;
+      ctx.beginPath();
+      ctx.arc(pt[0] * w, pt[1] * h, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = jointCol;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = strokeCol;
+      ctx.stroke();
+    }
+  }, [cameraActive, activeMode, flags?.skeleton, stats?.skeleton, stats?.has_error]);
 
   const isUnsupported = currentExercise && currentExercise.supported === false;
   const guidance = currentExercise?.camera_guidance;
@@ -44,16 +97,27 @@ export default function PoseViewport({
       }`}
     >
       <div className={`pose-viewport ${isPresentation ? 'flex-1 min-h-0' : ''}`}>
-        {/* Raw browser webcam element (used as capture source; visible only until first annotated frame arrives) */}
+        {/* Smooth native 30-60fps browser webcam element */}
         <video
           ref={videoRef}
           id="pose-webcam-video"
           autoPlay
           playsInline
           muted
-          className={`${showRawPreview ? 'z-10 ' : 'opacity-0 pointer-events-none '}${
+          className={`${showLiveVideo ? 'z-10 ' : 'opacity-0 pointer-events-none '}${
             flags.mirror ? 'mirrored' : ''
           }`}
+        />
+
+        {/* Transparent 60fps skeleton overlay canvas */}
+        <canvas
+          ref={overlayCanvasRef}
+          id="pose-overlay-canvas"
+          width={640}
+          height={480}
+          className={`absolute inset-0 w-full h-full object-contain pointer-events-none z-20 ${
+            flags.mirror ? 'mirrored ' : ''
+          }${showLiveVideo && flags?.skeleton ? '' : 'hidden'}`}
         />
 
         {/* Offscreen frame-capture canvas (kept inside layered container, never pushed out of viewport) */}

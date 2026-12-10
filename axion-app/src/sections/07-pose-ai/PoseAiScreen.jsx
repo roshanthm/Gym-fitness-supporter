@@ -251,7 +251,7 @@ export default function PoseAiScreen() {
       const w = v.videoWidth || 0;
       const h = v.videoHeight || 0;
       if (w > 0 && h > 0) {
-        const capW = Math.min(w, 400);
+        const capW = Math.min(w, 320);
         const capH = Math.max(1, Math.round((h / w) * capW));
         if (canvas.width !== capW || canvas.height !== capH) {
           canvas.width = capW;
@@ -259,17 +259,10 @@ export default function PoseAiScreen() {
         }
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.save();
-          if (selectedRef.current.mirror) {
-            ctx.scale(-1, 1);
-            ctx.drawImage(v, -capW, 0, capW, capH);
-          } else {
-            ctx.drawImage(v, 0, 0, capW, capH);
-          }
-          ctx.restore();
+          ctx.drawImage(v, 0, 0, capW, capH);
 
           const blob = await new Promise((resolve) =>
-            canvas.toBlob(resolve, 'image/jpeg', 0.65)
+            canvas.toBlob(resolve, 'image/jpeg', 0.55)
           );
 
           if (blob && loopActiveRef.current && seqAtStart === requestSeqRef.current) {
@@ -283,6 +276,7 @@ export default function PoseAiScreen() {
                 sessionId: sessionIdRef.current,
                 engine: selectedRef.current.engineMode,
                 frameBlob: blob,
+                includeFrame: false,
                 signal: ctrl.signal,
               });
 
@@ -782,7 +776,7 @@ export default function PoseAiScreen() {
       poseDetected={Boolean(stats.pose_detected)}
       hasBackendFrame={hasBackendFrame}
       viewportError={viewportError}
-      flags={{ mirror, audio: poseAudioEnabled, voice }}
+      flags={{ mirror, audio: poseAudioEnabled, voice, skeleton: true }}
       onToggleFlag={handleToggleFlag}
       stats={stats}
       isPresentation={viewMode === 'presentation'}
