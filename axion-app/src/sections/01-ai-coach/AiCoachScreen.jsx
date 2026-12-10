@@ -760,7 +760,7 @@ export default function AiCoachScreen() {
       <div className="phone-screen screen-1-bg !bg-[#08121d]">
         {isDesktop ? (
           /* DESKTOP CHATGPT-STYLE WORKSPACE */
-          <div className="flex h-full min-h-0 bg-[#08121d]">
+          <div className="flex flex-1 min-h-0 h-[calc(100vh-58px)] bg-[#08121d]">
             {/* Left Chat & History Sidebar */}
             <aside className="w-[268px] flex-shrink-0 border-r border-white/[0.08] bg-[#060e17] flex flex-col min-h-0">
               <div className="p-3.5 border-b border-white/[0.08] space-y-2">
