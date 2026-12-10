@@ -4,7 +4,8 @@ const SCREENS = [
   { id: 1, label: '01 AI Coach' },
   { id: 3, label: '02 Live Run' },
   { id: 4, label: '03 Workouts' },
-  { id: 7, label: '04 Pose AI' },
+  { id: 5, label: '04 Nutrition' },
+  { id: 7, label: '05 Pose AI' },
 ];
 
 export default function TopNavBar() {

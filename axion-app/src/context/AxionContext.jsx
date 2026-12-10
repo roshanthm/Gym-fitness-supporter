@@ -11,10 +11,9 @@ const WORKOUT_HISTORY_KEY = 'axion_guided_workout_history_v1';
 
 function getInitialViewMode() {
   if (typeof window === 'undefined') return 'desktop';
-  if (window.innerWidth < 768) return 'mobile';
   try {
     const saved = window.localStorage.getItem(VIEW_MODE_KEY);
-    if (saved === 'desktop' || saved === 'mobile') return saved;
+    if (saved === 'mobile') return 'mobile';
   } catch {
     // Ignore storage errors
   }
