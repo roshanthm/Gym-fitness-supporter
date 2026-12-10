@@ -49,6 +49,19 @@ export default function PoseViewport({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    // Backend landmarks are normalized against the captured frame. Keep the
+    // overlay's intrinsic aspect ratio identical to that same camera frame.
+    const video = videoRef.current;
+    const capture = canvasRef.current;
+    const sourceWidth = video?.videoWidth || capture?.width || 640;
+    const sourceHeight = video?.videoHeight || capture?.height || 480;
+    const overlayWidth = Math.min(sourceWidth, 960);
+    const overlayHeight = Math.max(1, Math.round(sourceHeight * overlayWidth / sourceWidth));
+    if (canvas.width !== overlayWidth || canvas.height !== overlayHeight) {
+      canvas.width = overlayWidth;
+      canvas.height = overlayHeight;
+    }
+
     const skel = stats?.skeleton;
     if (!cameraActive || activeMode !== 'browser' || !flags?.skeleton || !skel?.points?.length) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -91,7 +104,7 @@ export default function PoseViewport({
       ctx.strokeStyle = strokeCol;
       ctx.stroke();
     }
-  }, [cameraActive, activeMode, flags?.skeleton, stats?.skeleton, stats?.has_error]);
+  }, [cameraActive, activeMode, flags?.skeleton, stats?.skeleton, stats?.has_error, videoRef, canvasRef]);
 
   return (
     <div
@@ -122,6 +135,18 @@ export default function PoseViewport({
             flags.mirror ? 'mirrored ' : ''
           }${showLiveVideo && flags?.skeleton ? '' : 'hidden'}`}
         />
+
+        {cameraActive && activeMode === 'browser' && (
+          <div className="absolute left-2.5 top-2.5 z-30 flex flex-wrap items-center gap-1.5 pointer-events-none">
+            <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold tracking-wide backdrop-blur-md border ${poseDetected && !stats?.pose_incomplete ? 'bg-emerald-950/85 border-emerald-400/50 text-emerald-200' : 'bg-amber-950/85 border-amber-400/50 text-amber-200'}`}>
+              {poseDetected && !stats?.pose_incomplete ? '● TRACKING' : hasBackendFrame ? '● BODY NOT READY' : '● CONNECTING'}
+            </span>
+            {hasBackendFrame && <span className="px-2.5 py-1 rounded-full bg-[#0B1622]/85 border border-white/20 text-[10px] font-bold text-white backdrop-blur-md">
+              {currentExercise?.name || 'Exercise'} · {typeof stats?.counter === 'object' ? (Number(stats.counter.left_counter || 0) + Number(stats.counter.right_counter || 0)) : Number(stats?.total_reps || 0)} reps
+            </span>}
+            {stats?.diagnostics?.inference_latency_ms != null && <span className="px-2.5 py-1 rounded-full bg-[#0B1622]/85 border border-white/20 text-[10px] font-semibold text-white/85 backdrop-blur-md">{Math.round(1000 / Math.max(1, stats.diagnostics.inference_latency_ms))} AI fps</span>}
+          </div>
+        )}
 
         {/* Offscreen frame-capture canvas (used only for JPEG capture) */}
         <canvas
