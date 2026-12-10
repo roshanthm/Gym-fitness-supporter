@@ -482,37 +482,39 @@ button {
 
 @media (min-width: 768px) {
   .axion-shell[data-view-mode='desktop'] .phone-frame {
-    width: min(100%, 1320px);
+    width: 100%;
+    max-width: none;
+    flex: 1 1 0%;
     height: auto;
-    min-height: min(84vh, 660px);
+    min-height: calc(100vh - 58px);
     max-height: none;
-    border-radius: 28px;
+    border-radius: 0;
     padding: 0;
     background: transparent;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    box-shadow:
-      0 28px 65px -12px rgba(11, 22, 34, 0.3),
-      0 12px 26px -8px rgba(11, 22, 34, 0.2);
-    transition: width 0.25s ease, max-width 0.25s ease, border-radius 0.25s ease;
+    border: 0;
+    box-shadow: none;
+    transition: width 0.25s ease, max-width 0.25s ease;
   }
 
   .axion-shell[data-view-mode='desktop'] .phone-frame .phone-screen {
-    border-radius: 28px;
+    border-radius: 0;
     height: auto;
-    min-height: min(84vh, 660px);
+    min-height: calc(100vh - 58px);
   }
 
   .axion-shell[data-view-mode='desktop'] #phone-4.phone-frame {
-    width: min(100%, 1320px);
+    width: 100%;
+    max-width: none;
     height: auto;
-    min-height: min(84vh, 660px);
+    min-height: calc(100vh - 58px);
     max-height: none;
   }
 
   .axion-shell[data-view-mode='desktop'] #phone-7.phone-frame {
-    width: min(100%, 1440px);
+    width: 100%;
+    max-width: none;
     height: auto;
-    min-height: min(84vh, 680px);
+    min-height: calc(100vh - 58px);
     max-height: none;
   }
 
