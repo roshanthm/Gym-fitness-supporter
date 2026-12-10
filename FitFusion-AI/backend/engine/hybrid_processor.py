@@ -1,6 +1,8 @@
 import base64
+import gc
 import logging
 import math
+import os
 import pickle
 import subprocess
 import threading
@@ -151,7 +153,12 @@ class HybridProcessor:
         if not self._warmed_up:
             try:
                 dummy = np.zeros((240, 320, 3), dtype=np.uint8)
-                with mp_pose.Pose(min_detection_confidence=0.6, min_tracking_confidence=0.6) as pose:
+                complexity = 0 if os.environ.get("RENDER") else 1
+                with mp_pose.Pose(
+                    model_complexity=complexity,
+                    min_detection_confidence=0.6,
+                    min_tracking_confidence=0.6,
+                ) as pose:
                     pose.process(dummy)
                 self._warmed_up = True
             except Exception:
@@ -247,7 +254,8 @@ class HybridProcessor:
                     except Exception:
                         pass
 
-            while len(self._sessions) >= self.MAX_SESSIONS and key not in self._sessions:
+            max_sess = 2 if os.environ.get("RENDER") else self.MAX_SESSIONS
+            while len(self._sessions) >= max_sess and key not in self._sessions:
                 oldest_k = min(self._sessions.keys(), key=lambda k: self._sessions[k]["last_seen"])
                 sess = self._sessions.pop(oldest_k)
                 if sess.get("pose"):
@@ -255,14 +263,20 @@ class HybridProcessor:
                         sess["pose"].close()
                     except Exception:
                         pass
+                gc.collect()
 
             if key not in self._sessions:
                 if resolved == "hybrid":
                     self._ensure_shared_assets()
+                    complexity = 0 if os.environ.get("RENDER") else 1
                     self._sessions[key] = {
                         "engine": "hybrid",
                         "detector": self._create_detector(exercise_type),
-                        "pose": mp_pose.Pose(min_detection_confidence=0.6, min_tracking_confidence=0.6),
+                        "pose": mp_pose.Pose(
+                            model_complexity=complexity,
+                            min_detection_confidence=0.6,
+                            min_tracking_confidence=0.6,
+                        ),
                         "start_time": now,
                         "last_seen": now,
                         "last_latency_ms": None,
@@ -755,7 +769,12 @@ class HybridProcessor:
                 timings["model_loading_ms"] += (time.perf_counter() - stage_start) * 1000
                 seen_rep_len = 0
                 stage_start = time.perf_counter()
-                with mp_pose.Pose(min_detection_confidence=0.6, min_tracking_confidence=0.6) as pose:
+                complexity = 0 if os.environ.get("RENDER") else 1
+                with mp_pose.Pose(
+                    model_complexity=complexity,
+                    min_detection_confidence=0.6,
+                    min_tracking_confidence=0.6,
+                ) as pose:
                     timings["model_loading_ms"] += (time.perf_counter() - stage_start) * 1000
                     while cap.isOpened():
                         stage_start = time.perf_counter()

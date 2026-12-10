@@ -248,24 +248,28 @@ export default function PoseAiScreen() {
       const canvas = canvasRef.current;
       if (!v || !canvas) return;
 
-      const w = v.videoWidth || 640;
-      const h = v.videoHeight || 480;
+      const w = v.videoWidth || 0;
+      const h = v.videoHeight || 0;
       if (w > 0 && h > 0) {
-        canvas.width = w;
-        canvas.height = h;
+        const capW = Math.min(w, 400);
+        const capH = Math.max(1, Math.round((h / w) * capW));
+        if (canvas.width !== capW || canvas.height !== capH) {
+          canvas.width = capW;
+          canvas.height = capH;
+        }
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.save();
           if (selectedRef.current.mirror) {
             ctx.scale(-1, 1);
-            ctx.drawImage(v, -w, 0, w, h);
+            ctx.drawImage(v, -capW, 0, capW, capH);
           } else {
-            ctx.drawImage(v, 0, 0, w, h);
+            ctx.drawImage(v, 0, 0, capW, capH);
           }
           ctx.restore();
 
           const blob = await new Promise((resolve) =>
-            canvas.toBlob(resolve, 'image/jpeg', 0.78)
+            canvas.toBlob(resolve, 'image/jpeg', 0.65)
           );
 
           if (blob && loopActiveRef.current && seqAtStart === requestSeqRef.current) {
@@ -293,7 +297,7 @@ export default function PoseAiScreen() {
             } catch (err) {
               if (err?.name !== 'AbortError' && loopActiveRef.current) {
                 consecutiveErrRef.current += 1;
-                if (consecutiveErrRef.current < 3) {
+                if (consecutiveErrRef.current < 6) {
                   setReconnecting(true);
                 } else {
                   setReconnecting(false);
