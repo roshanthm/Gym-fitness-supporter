@@ -26,7 +26,7 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: 18px 14px 28px;
+  padding: 14px 14px 24px;
 }
 
 #root {
@@ -59,9 +59,10 @@ button {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
+  width: min(100%, 1440px);
   max-width: 100%;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
   z-index: 30;
 }
 
@@ -71,11 +72,11 @@ button {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  padding: 6px;
+  padding: 5px;
   border-radius: 9999px;
   box-shadow: 0 6px 20px rgba(11, 22, 34, 0.08);
   border: 1px solid rgba(15, 23, 42, 0.1);
@@ -86,7 +87,7 @@ button {
 .mode-switcher {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -97,9 +98,9 @@ button {
 }
 
 .mode-pill {
-  padding: 6px 12px;
+  padding: 6px 11px;
   border-radius: 9999px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: #475569;
   transition: all 0.2s ease;
@@ -118,9 +119,9 @@ button {
 }
 
 .nav-pill {
-  padding: 7px 14px;
+  padding: 6px 12px;
   border-radius: 9999px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: #475569;
   transition: all 0.2s ease;
@@ -404,11 +405,25 @@ button {
 }
 
 /* Desktop Mode Framing (>= 768px) */
+@media (min-width: 768px) and (max-width: 1180px) {
+  .nav-pill {
+    padding: 5px 9px;
+    font-size: 11px;
+  }
+
+  .mode-pill {
+    padding: 5px 9px;
+    font-size: 10.5px;
+  }
+}
+
 @media (min-width: 768px) {
   .axion-shell[data-view-mode='desktop'] .phone-frame {
-    width: min(100%, 540px);
-    height: min(84vh, 800px);
-    border-radius: 32px;
+    width: min(100%, 1320px);
+    height: auto;
+    min-height: min(84vh, 660px);
+    max-height: none;
+    border-radius: 28px;
     padding: 0;
     background: transparent;
     border: 1px solid rgba(255, 255, 255, 0.16);
@@ -419,20 +434,22 @@ button {
   }
 
   .axion-shell[data-view-mode='desktop'] .phone-frame .phone-screen {
-    border-radius: 32px;
+    border-radius: 28px;
+    height: auto;
+    min-height: min(84vh, 660px);
   }
 
   .axion-shell[data-view-mode='desktop'] #phone-4.phone-frame {
-    width: min(100%, 1240px);
+    width: min(100%, 1320px);
     height: auto;
-    min-height: min(84vh, 800px);
+    min-height: min(84vh, 660px);
     max-height: none;
   }
 
   .axion-shell[data-view-mode='desktop'] #phone-7.phone-frame {
     width: min(100%, 1440px);
     height: auto;
-    min-height: min(84vh, 820px);
+    min-height: min(84vh, 680px);
     max-height: none;
   }
 

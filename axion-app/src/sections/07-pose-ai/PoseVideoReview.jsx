@@ -15,7 +15,14 @@ export default function PoseVideoReview({
   setPersistedSource,
   compact = false,
 }) {
-  const { showToast, playPoseAudioFile, prependAnalyticsSession, refreshStats } = useAxion();
+  const {
+    showToast,
+    playPoseAudioFile,
+    prependAnalyticsSession,
+    refreshStats,
+    notifyFilePickerOpening,
+    notifyFilePickerClosed,
+  } = useAxion();
   const [selectedFile, setSelectedFile] = useState(null);
   const [localSourceLabel, setLocalSourceLabel] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -173,10 +180,20 @@ export default function PoseVideoReview({
   }
 
   function handleFileInputChange(e) {
+    notifyFilePickerClosed();
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     analyzeFile(file);
     e.target.value = '';
+  }
+
+  function handleDropVideo(e) {
+    e.preventDefault();
+    if (isProcessing || isUnsupported) return;
+    const file = e.dataTransfer?.files?.[0];
+    if (file && file.type.startsWith('video/')) {
+      analyzeFile(file);
+    }
   }
 
   const isUnsupported = currentExercise && currentExercise.supported === false;
@@ -186,7 +203,11 @@ export default function PoseVideoReview({
       : Number(result?.total_reps || 0);
 
   return (
-    <div className="glass-subcard rounded-[24px] p-3.5 sm:p-4 space-y-3">
+    <div
+      className="glass-subcard rounded-[24px] p-3.5 sm:p-4 space-y-3"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={handleDropVideo}
+    >
       {/* Compact Upload & Demo Launcher Header */}
       <div className={`flex ${compact ? 'flex-col items-stretch' : 'flex-col sm:flex-row sm:items-center'} justify-between gap-2`}>
         <div className="flex items-center justify-between gap-2">
@@ -202,14 +223,20 @@ export default function PoseVideoReview({
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
-          <label className="py-1.5 px-3 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-[10px] font-bold text-white cursor-pointer transition">
+          <label
+            onPointerDown={notifyFilePickerOpening}
+            onClick={notifyFilePickerOpening}
+            className="py-1.5 px-3 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-[10px] font-bold text-white cursor-pointer transition"
+          >
             {selectedFile ? `📁 ${selectedFile.name}` : '📁 Upload Video'}
             <input
               id="pose-video-input"
               type="file"
               accept="video/*"
               disabled={isProcessing || isUnsupported}
+              onClick={notifyFilePickerOpening}
               onChange={handleFileInputChange}
+              onCancel={notifyFilePickerClosed}
               className="hidden"
             />
           </label>

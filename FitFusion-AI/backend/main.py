@@ -10,12 +10,14 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Streamin
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from engine.coach_engine import CoachEngine
 from engine.detectors.utils import BACKEND_DIR, DEMO_DIR, MEDIA_DIR, STATIC_DIR
 from engine.hybrid_processor import HybridProcessor
 from engine.workout_tracker import WorkoutTracker
 
 processor = HybridProcessor()
 tracker = WorkoutTracker()
+coach_engine = CoachEngine(processor=processor, tracker=tracker)
 
 FRONTEND_DIST_DIR = BACKEND_DIR.parent / "frontend" / "dist"
 
@@ -56,6 +58,18 @@ class GoalRequest(BaseModel):
 
 class WeeklyGoalRequest(BaseModel):
     count: int
+
+
+class CoachChatRequest(BaseModel):
+    message: str
+    mode: str = "Power"
+    history: list = []
+    client_context: dict = {}
+
+
+class CoachSuggestionsRequest(BaseModel):
+    mode: str = "Power"
+    client_context: dict = {}
 
 
 class CustomExerciseRequest(BaseModel):
@@ -239,6 +253,26 @@ def update_goal(req: GoalRequest):
 @app.post("/api/stats/weekly-goal")
 def update_weekly_goal(req: WeeklyGoalRequest):
     return {"goals": tracker.update_weekly_goal(req.count)}
+
+
+@app.post("/api/coach/chat")
+def coach_chat(req: CoachChatRequest):
+    return coach_engine.generate_response(
+        message=req.message,
+        mode=req.mode,
+        history=req.history,
+        client_context=req.client_context,
+    )
+
+
+@app.post("/api/coach/suggestions")
+def coach_suggestions(req: CoachSuggestionsRequest):
+    return {
+        "suggestions": coach_engine.get_contextual_suggestions(
+            mode=req.mode,
+            client_context=req.client_context,
+        )
+    }
 
 
 # Serve built Vue SPA if present

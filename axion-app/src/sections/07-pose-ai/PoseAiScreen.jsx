@@ -56,6 +56,13 @@ export default function PoseAiScreen() {
     setPoseAudioEnabled,
     playPoseAudioFile,
     prependAnalyticsSession,
+    videoResult,
+    setVideoResult,
+    videoSource,
+    setVideoSource,
+    setLatestRealtimeSnapshot,
+    nativeFullscreenLost,
+    restorePresentationFullscreen,
     workoutSession,
     setWorkoutPhaseTracking,
     completeWorkoutSet,
@@ -83,8 +90,6 @@ export default function PoseAiScreen() {
   const [savingSet, setSavingSet] = useState(false);
   const [showBackendInput, setShowBackendInput] = useState(false);
   const [backendUrlInput, setBackendUrlInput] = useState(() => getApiBaseUrl());
-  const [videoResult, setVideoResult] = useState(null);
-  const [videoSource, setVideoSource] = useState('');
   const [presentationPane, setPresentationPane] = useState('live'); // 'live' | 'video'
 
   const videoRef = useRef(null);
@@ -457,6 +462,49 @@ export default function PoseAiScreen() {
     stats.total_reps,
     stopPoseCamera,
     workoutSession,
+  ]);
+
+  const roundedHoldSec = Math.floor(Number(stats.hold_sec || 0));
+  useEffect(() => {
+    if (
+      Number(stats.total_reps || 0) <= 0 &&
+      roundedHoldSec <= 0 &&
+      Number(stats.total_errors || 0) <= 0
+    ) {
+      return;
+    }
+    setLatestRealtimeSnapshot({
+      exercise: selectedPoseId,
+      exercise_name: currentExercise?.name || selectedPoseId,
+      engine: stats.engine,
+      total_reps: Number(stats.total_reps || 0),
+      clean_reps: Number(stats.clean_reps || 0),
+      incomplete_reps: Number(stats.incomplete_reps || 0),
+      hold_sec: Number(stats.hold_sec || 0),
+      correct_hold_sec: Number(stats.correct_hold_sec || 0),
+      form_score: Number(stats.form_score || 0),
+      form_assessment: stats.form_assessment || null,
+      total_errors: Number(stats.total_errors || 0),
+      errors: Array.isArray(stats.errors) ? stats.errors.slice(0, 6) : [],
+      active_errors: Array.isArray(stats.active_errors) ? stats.active_errors : [],
+      updated_at: new Date().toISOString(),
+    });
+  }, [
+    selectedPoseId,
+    currentExercise,
+    stats.engine,
+    stats.total_reps,
+    stats.clean_reps,
+    stats.incomplete_reps,
+    stats.hold_sec,
+    stats.correct_hold_sec,
+    roundedHoldSec,
+    stats.form_score,
+    stats.form_assessment,
+    stats.total_errors,
+    stats.errors,
+    stats.active_errors,
+    setLatestRealtimeSnapshot,
   ]);
 
   // Automatically release camera & backend stream when leaving Screen 07
@@ -876,14 +924,26 @@ export default function PoseAiScreen() {
                 {backendBadge}
               </div>
 
-              <button
-                id="exit-presentation-btn"
-                type="button"
-                onClick={() => switchViewMode('desktop')}
-                className="px-3.5 py-1.5 rounded-full bg-white/12 hover:bg-white/20 border border-white/25 text-[11px] font-bold text-white transition"
-              >
-                ✕ Exit Presentation (Esc)
-              </button>
+              <div className="flex items-center gap-2">
+                {nativeFullscreenLost && (
+                  <button
+                    id="restore-fullscreen-btn"
+                    type="button"
+                    onClick={restorePresentationFullscreen}
+                    className="px-3 py-1.5 rounded-full bg-[#FF6A1A]/20 hover:bg-[#FF6A1A]/30 border border-[#FF6A1A]/50 text-[10.5px] font-bold text-[#FF6A1A] transition"
+                  >
+                    ⛶ Restore Fullscreen
+                  </button>
+                )}
+                <button
+                  id="exit-presentation-btn"
+                  type="button"
+                  onClick={() => switchViewMode('desktop')}
+                  className="px-3.5 py-1.5 rounded-full bg-white/12 hover:bg-white/20 border border-white/25 text-[11px] font-bold text-white transition"
+                >
+                  ✕ Exit Presentation (Esc)
+                </button>
+              </div>
             </div>
 
             {errorBanner}
@@ -944,7 +1004,7 @@ export default function PoseAiScreen() {
 
             <div className="p-4 space-y-4 flex-1 overflow-y-auto no-scrollbar">
               {guidedBarEl}
-              <div className="grid grid-cols-1 md:grid-cols-[210px_minmax(0,1fr)_255px] lg:grid-cols-[260px_minmax(0,1fr)_330px] xl:grid-cols-[290px_minmax(0,1fr)_365px] gap-3.5 lg:gap-4 items-start">
+              <div className="grid grid-cols-1 md:grid-cols-[205px_minmax(0,1fr)_245px] lg:grid-cols-[225px_minmax(0,1fr)_290px] xl:grid-cols-[270px_minmax(0,1fr)_350px] gap-3.5 lg:gap-4 items-start">
                 {/* LEFT COLUMN: Navigation, Category Filter, Exercise Selector, Adaptive Guidance */}
                 <aside className="space-y-3 min-w-0">
                   {errorBanner}

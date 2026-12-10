@@ -186,9 +186,17 @@ export function AxionProvider({ children }) {
   const [engineMode, setEngineMode] = useState('auto'); // 'auto' | 'hybrid' | 'rtmpose'
   const [poseAudioEnabled, setPoseAudioEnabled] = useState(true);
 
-  // Real backend stats (/api/stats)
+  // Real backend stats (/api/stats) + lifted Pose AI snapshots for Axion Intelligence
   const [backendStats, setBackendStats] = useState(null);
   const [statsLoading, setStatsLoading] = useState(false);
+  const [videoResult, setVideoResult] = useState(null);
+  const [videoSource, setVideoSource] = useState('');
+  const [latestRealtimeSnapshot, setLatestRealtimeSnapshot] = useState(null);
+  const [nativeFullscreenLost, setNativeFullscreenLost] = useState(false);
+
+  const filePickerPendingRef = useRef(false);
+  const filePickerTimerRef = useRef(null);
+  const fullscreenSuspendedByPickerRef = useRef(false);
 
   // Guided Workout Session + History
   const [workoutSession, setWorkoutSession] = useState(loadInitialActiveWorkout);
@@ -266,26 +274,82 @@ export function AxionProvider({ children }) {
     }
   }, [guidedWorkoutHistory]);
 
-  // Sync browser Fullscreen API exit (e.g. Escape key) back to prior presentation mode
+  const notifyFilePickerOpening = useCallback(() => {
+    clearTimeout(filePickerTimerRef.current);
+    filePickerPendingRef.current = true;
+  }, []);
+
+  const notifyFilePickerClosed = useCallback(() => {
+    clearTimeout(filePickerTimerRef.current);
+    filePickerTimerRef.current = setTimeout(() => {
+      filePickerPendingRef.current = false;
+    }, 800);
+  }, []);
+
+  const restorePresentationFullscreen = useCallback(async () => {
+    fullscreenSuspendedByPickerRef.current = false;
+    filePickerPendingRef.current = false;
+    try {
+      const el = document.documentElement;
+      if (!document.fullscreenElement && el?.requestFullscreen) {
+        await el.requestFullscreen();
+      }
+      setNativeFullscreenLost(false);
+    } catch {
+      showToast('Press F11 or allow fullscreen to re-lock native fullscreen');
+    }
+  }, [showToast]);
+
+  // Sync browser Fullscreen API exit (e.g. Escape key) while ignoring OS file-picker fullscreen suspension
   useEffect(() => {
     function handleFullscreenChange() {
-      if (!document.fullscreenElement) {
-        setViewMode((cur) => {
-          if (cur === 'presentation') {
-            return lastStandardModeRef.current || 'desktop';
-          }
-          return cur;
-        });
+      if (document.fullscreenElement) {
+        fullscreenSuspendedByPickerRef.current = false;
+        setNativeFullscreenLost(false);
+        return;
+      }
+
+      if (filePickerPendingRef.current) {
+        // OS file dialog forced browser fullscreen to exit; keep Presentation Mode active
+        fullscreenSuspendedByPickerRef.current = true;
+        setNativeFullscreenLost(true);
+        return;
+      }
+
+      if (fullscreenSuspendedByPickerRef.current) {
+        return;
+      }
+
+      setViewMode((cur) => {
+        if (cur === 'presentation') {
+          return lastStandardModeRef.current || 'desktop';
+        }
+        return cur;
+      });
+    }
+
+    function handleWindowFocus() {
+      if (filePickerPendingRef.current) {
+        notifyFilePickerClosed();
       }
     }
+
     document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
-  }, []);
+    window.addEventListener('focus', handleWindowFocus);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      window.removeEventListener('focus', handleWindowFocus);
+      clearTimeout(filePickerTimerRef.current);
+    };
+  }, [notifyFilePickerClosed]);
 
   const switchViewMode = useCallback(
     async (nextMode) => {
       if (nextMode === 'presentation') {
         lastStandardModeRef.current = viewMode === 'mobile' ? 'mobile' : 'desktop';
+        fullscreenSuspendedByPickerRef.current = false;
+        filePickerPendingRef.current = false;
+        setNativeFullscreenLost(false);
         setActiveScreen(7);
         setViewMode('presentation');
         try {
@@ -294,13 +358,17 @@ export function AxionProvider({ children }) {
             await el.requestFullscreen();
           }
         } catch {
-          showToast('Fullscreen permission declined — press F11 or allow fullscreen');
+          setNativeFullscreenLost(true);
+          showToast('Presentation stage active (fullscreen permission declined)');
         }
         return;
       }
 
       const target = nextMode === 'mobile' ? 'mobile' : 'desktop';
       lastStandardModeRef.current = target;
+      fullscreenSuspendedByPickerRef.current = false;
+      filePickerPendingRef.current = false;
+      setNativeFullscreenLost(false);
       try {
         window.localStorage.setItem(VIEW_MODE_KEY, target);
       } catch {
@@ -317,6 +385,21 @@ export function AxionProvider({ children }) {
     },
     [viewMode, showToast]
   );
+
+  // Allow Escape key to intentionally exit Presentation Mode even if native fullscreen was suspended by file picker
+  useEffect(() => {
+    if (viewMode !== 'presentation') return undefined;
+    function handleKeyDown(e) {
+      if (e.key !== 'Escape') return;
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (!document.fullscreenElement) {
+        switchViewMode(lastStandardModeRef.current || 'desktop');
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [viewMode, switchViewMode]);
 
   const playPoseAudioFile = useCallback(
     (file) => {
@@ -880,6 +963,16 @@ export function AxionProvider({ children }) {
     backendStats,
     statsLoading,
     refreshStats,
+    videoResult,
+    setVideoResult,
+    videoSource,
+    setVideoSource,
+    latestRealtimeSnapshot,
+    setLatestRealtimeSnapshot,
+    nativeFullscreenLost,
+    notifyFilePickerOpening,
+    notifyFilePickerClosed,
+    restorePresentationFullscreen,
     workoutSession,
     guidedWorkoutHistory,
     restRemainingSec,

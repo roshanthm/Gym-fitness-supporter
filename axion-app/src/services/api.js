@@ -214,4 +214,24 @@ export const poseApi = {
       method: 'POST',
       body: { exercise, count, errors, source },
     }),
+
+  askCoach: ({ message, mode = 'Power', history = [], clientContext = {} }) =>
+    apiRequest('/api/coach/chat', {
+      method: 'POST',
+      body: {
+        message,
+        mode,
+        history,
+        client_context: clientContext,
+      },
+    }),
+
+  getCoachSuggestions: ({ mode = 'Power', clientContext = {} }) =>
+    apiRequest('/api/coach/suggestions', {
+      method: 'POST',
+      body: {
+        mode,
+        client_context: clientContext,
+      },
+    }),
 };

@@ -1,16 +1,28 @@
 export const COACH_MODES = ['Power', 'Mindset', 'Balance'];
 
+export const MODE_DESCRIPTIONS = {
+  Power: 'Execution intensity, progressive targets, and rep quality.',
+  Mindset: 'Focus cues, breathing rhythm, and sustainable consistency.',
+  Balance: 'Joint alignment, form calibration, and recovery pacing.',
+};
+
+export const BASE_SUGGESTED_QUESTIONS = [
+  'Why is my squat technique inconsistent?',
+  'Explain the mistakes in my last video analysis',
+  'Build a training plan based on my current workout level',
+  'What should I improve in my next session?',
+  'Help me understand my workout progress',
+  'Explain the correct technique for Bicep Curl',
+];
+
 export const MODE_TIPS = {
   Power: [
-    'Hold 176 spm cadence during threshold intervals to lock 160 BPM efficiently.',
-    'Drive elbows straight back and keep chest tall on every squat and pushup.',
+    'Use Ask Axion with the FastAPI backend running for live form and workout diagnostics.',
   ],
   Mindset: [
-    'Use rhythmic 3-2 nasal breathing to stay relaxed through kilometer 8.',
-    'Break your 10.58 km run into three focused 3.5 km blocks.',
+    'Use Ask Axion with the FastAPI backend running for pacing and consistency diagnostics.',
   ],
   Balance: [
-    'Pair today’s 40-min Fit Flow with 8 minutes of hip-flexor mobility.',
-    'Your 80 Activity Score indicates optimal readiness for moderate strain.',
+    'Use Ask Axion with the FastAPI backend running for alignment and mobility diagnostics.',
   ],
 };
