@@ -5,7 +5,14 @@ import urllib.error
 import urllib.request
 
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3-flash-preview"
+GEMINI_FALLBACK_MODELS = (
+    "gemini-3-flash-preview",
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-3.5-flash",
+    "gemini-flash-latest",
+)
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -1080,7 +1087,12 @@ class CoachEngine:
         if not gemini_key:
             return None, "missing_api_key"
 
-        gemini_model = _load_backend_env_var("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+        configured_model = _load_backend_env_var("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+        candidate_models = []
+        for candidate in (configured_model, *GEMINI_FALLBACK_MODELS):
+            clean_m = str(candidate or "").strip()
+            if clean_m and clean_m not in candidate_models:
+                candidate_models.append(clean_m)
 
         system_prompt = (
             "You are AXION INTELLIGENCE ('Your intelligent training companion'). "
@@ -1122,10 +1134,6 @@ class CoachEngine:
             },
         }
 
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{gemini_model}:generateContent?key={gemini_key}"
-        )
         req_body = json.dumps(
             {
                 "contents": [
@@ -1145,67 +1153,79 @@ class CoachEngine:
             }
         ).encode("utf-8")
 
-        req = urllib.request.Request(
-            url,
-            data=req_body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-
-        try:
-            with urllib.request.urlopen(req, timeout=12) as resp:
-                raw = json.loads(resp.read().decode("utf-8"))
-            txt = raw["candidates"][0]["content"]["parts"][0]["text"]
-            parsed = json.loads(txt)
-            if not isinstance(parsed, dict) or not parsed.get("answer"):
-                return None, "invalid_provider_response"
-
-            sections = []
-            mapping = [
-                ("1. What Was Observed", "Observed", parsed.get("observed")),
-                ("2. Why It Matters", "Interpretation", parsed.get("why_it_matters")),
-                ("3. What to Practise", "Guidance", parsed.get("practise")),
-                ("4. Next-Session Focus", "Guidance", parsed.get("next_session")),
-                ("5. Measurable Result to Compare", "Target", parsed.get("compare_target")),
-            ]
-            for heading, tag, items in mapping:
-                if isinstance(items, list) and any(str(x).strip() for x in items):
-                    sections.append(
-                        {
-                            "heading": heading,
-                            "tag": tag,
-                            "items": [str(x).strip() for x in items if str(x).strip()],
-                        }
-                    )
-
-            follow_ups = parsed.get("follow_ups")
-            if not isinstance(follow_ups, list) or not follow_ups:
-                follow_ups = base_diag.get("follow_ups", [])
-
-            return (
-                {
-                    **base_diag,
-                    "title": str(parsed.get("title") or base_diag["title"]),
-                    "answer": str(parsed["answer"]),
-                    "sections": sections or base_diag["sections"],
-                    "follow_ups": [str(q) for q in follow_ups[:3]],
-                    "provider": "google_gemini",
-                    "model": gemini_model,
-                    "fallback_used": False,
-                    "fallback_reason": None,
-                },
-                "ok",
+        last_err_reason = "provider_unavailable"
+        for gemini_model in candidate_models:
+            url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{gemini_model}:generateContent?key={gemini_key}"
             )
-        except urllib.error.HTTPError as err:
-            if err.code == 429:
-                return None, "rate_limited"
-            if err.code in (400, 401, 403):
-                return None, f"auth_or_config_error_{err.code}"
-            return None, f"http_error_{err.code}"
-        except TimeoutError:
-            return None, "timeout"
-        except (urllib.error.URLError, KeyError, IndexError, json.JSONDecodeError, ValueError):
-            return None, "provider_unavailable"
+            req = urllib.request.Request(
+                url,
+                data=req_body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+
+            try:
+                with urllib.request.urlopen(req, timeout=14) as resp:
+                    raw = json.loads(resp.read().decode("utf-8"))
+                txt = raw["candidates"][0]["content"]["parts"][0]["text"]
+                parsed = json.loads(txt)
+                if not isinstance(parsed, dict) or not parsed.get("answer"):
+                    return None, "invalid_provider_response"
+
+                sections = []
+                mapping = [
+                    ("1. What Was Observed", "Observed", parsed.get("observed")),
+                    ("2. Why It Matters", "Interpretation", parsed.get("why_it_matters")),
+                    ("3. What to Practise", "Guidance", parsed.get("practise")),
+                    ("4. Next-Session Focus", "Guidance", parsed.get("next_session")),
+                    ("5. Measurable Result to Compare", "Target", parsed.get("compare_target")),
+                ]
+                for heading, tag, items in mapping:
+                    if isinstance(items, list) and any(str(x).strip() for x in items):
+                        sections.append(
+                            {
+                                "heading": heading,
+                                "tag": tag,
+                                "items": [str(x).strip() for x in items if str(x).strip()],
+                            }
+                        )
+
+                follow_ups = parsed.get("follow_ups")
+                if not isinstance(follow_ups, list) or not follow_ups:
+                    follow_ups = base_diag.get("follow_ups", [])
+
+                return (
+                    {
+                        **base_diag,
+                        "title": str(parsed.get("title") or base_diag["title"]),
+                        "answer": str(parsed["answer"]),
+                        "sections": sections or base_diag["sections"],
+                        "follow_ups": [str(q) for q in follow_ups[:3]],
+                        "provider": "google_gemini",
+                        "model": gemini_model,
+                        "fallback_used": False,
+                        "fallback_reason": None,
+                    },
+                    "ok",
+                )
+            except urllib.error.HTTPError as err:
+                if err.code in (404, 500, 502, 503, 504):
+                    last_err_reason = f"http_error_{err.code}"
+                    continue
+                if err.code == 429:
+                    return None, "rate_limited"
+                if err.code in (400, 401, 403):
+                    return None, f"auth_or_config_error_{err.code}"
+                return None, f"http_error_{err.code}"
+            except TimeoutError:
+                last_err_reason = "timeout"
+                continue
+            except (urllib.error.URLError, KeyError, IndexError, json.JSONDecodeError, ValueError):
+                return None, "provider_unavailable"
+
+        return None, last_err_reason
 
     def generate_response(
         self,
