@@ -4,6 +4,11 @@ import { useAxion } from '../../context/AxionContext';
 const KEY = 'axion_nutrition_v1';
 const GOALS = { kcal: 2100, protein: 140, carbs: 230, fat: 70, water: 2500 };
 const CATEGORIES = ['All', 'Breakfast', 'Lunch', 'Dinner', 'Snack'];
+const PICKS = [
+  { title: 'Fresh & balanced', note: 'Colorful choices for everyday energy', image: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=900&q=85', tint: 'mint' },
+  { title: 'Protein made simple', note: 'Build satisfying plates with every meal', image: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=700&q=85', tint: 'orange' },
+  { title: 'A brighter breakfast', note: 'Start your morning with something good', image: 'https://images.unsplash.com/photo-1490645935967-10de6ba17061?auto=format&fit=crop&w=700&q=85', tint: 'blue' },
+];
 const EMPTY = { meals: [], water: 0 };
 
 function readData() {
@@ -37,6 +42,10 @@ export default function NutritionScreen() {
       <aside className="nutrition-sidebar"><div className="nutrition-brand"><span>AX</span><b>AXION</b></div><div className="nutrition-nav-label">HEALTH</div><div className="nutrition-nav-active">◉ <span>Nutrition</span></div><div className="nutrition-sidebar-note">Track your daily food, macros and hydration.</div><div className="nutrition-local">● &nbsp; Saved on this device</div></aside>
       <main className="nutrition-main">
         <header className="nutrition-header"><div><div className="nutrition-eyebrow">YOUR DAILY HEALTH</div><h1>Nutrition</h1><p>Small choices, steady progress.</p></div><div className="nutrition-date">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</div></header>
+        <section className="nutrition-visuals" aria-label="Nutrition inspiration">
+          <article className="nutrition-feature-photo"><img src={PICKS[0].image} alt="Colorful fresh salad bowl"/><div className="nutrition-photo-shade"/><div className="nutrition-feature-copy"><span>YOUR FOOD, YOUR RHYTHM</span><h2>Eat well.<br/>Feel your best.</h2><p>Make room for good food and steady habits.</p></div><span className="nutrition-photo-mark">01 / 03</span></article>
+          <div className="nutrition-photo-stack">{PICKS.slice(1).map((pick, index) => <article className={`nutrition-photo-card ${pick.tint}`} key={pick.title}><img src={pick.image} alt={pick.title}/><div><span>{index ? 'GOOD MORNING' : 'FUEL YOUR DAY'}</span><b>{pick.title}</b><small>{pick.note}</small></div></article>)}</div>
+        </section>
         <section className="nutrition-overview"><div className="nutrition-calorie"><div className="nutrition-eyebrow">DAILY CALORIES</div><div className="nutrition-number">{totals.kcal.toLocaleString()} <small>/ {GOALS.kcal.toLocaleString()} kcal</small></div><Progress value={totals.kcal} goal={GOALS.kcal}/><div className="nutrition-remaining">{Math.max(0, GOALS.kcal - totals.kcal).toLocaleString()} kcal remaining</div></div><div className="nutrition-ring" style={{ '--progress': `${Math.min(100, totals.kcal / GOALS.kcal * 100)}%` }}><div><b>{Math.round(Math.min(100, totals.kcal / GOALS.kcal * 100))}%</b><span>of target</span></div></div></section>
         <div className="nutrition-grid"><section className="nutrition-card nutrition-macros"><div className="nutrition-card-head"><div><h2>Macronutrients</h2><p>Daily intake against your targets</p></div><span className="nutrition-tag">TODAY</span></div>{macros.map(([name, value, goal, color]) => <div className="nutrition-macro" key={name}><div><b>{name}</b><span>{value}g <i>/ {goal}g</i></span></div><Progress value={value} goal={goal} color={color}/></div>)}</section>
           <section className="nutrition-card nutrition-water"><div className="nutrition-card-head"><div><h2>Water</h2><p>Hydration goal · 2.5 L</p></div><span className="nutrition-water-icon">◌</span></div><div className="nutrition-number">{(data.water / 1000).toFixed(1)} <small>/ 2.5 L</small></div><Progress value={data.water} goal={GOALS.water} color="#64b5ff"/><div className="nutrition-water-actions"><span>{Math.max(0, GOALS.water - data.water)} ml left</span><button onClick={() => setData((d) => ({ ...d, water: d.water + 250 }))}>+ 250 ml</button><button onClick={() => setData((d) => ({ ...d, water: d.water + 500 }))}>+ 500 ml</button></div></section>
