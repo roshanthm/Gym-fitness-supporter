@@ -3,21 +3,74 @@
  * backend exercises (MediaPipe ML Form Coach & RTMPose ONNX counters).
  */
 
+export const EXERCISE_MEDIA = {
+  squat: {
+    image:
+      'https://images.unsplash.com/photo-1574680096145-d05b474e2155?auto=format&fit=crop&w=700&q=80',
+    focus: 'Quads & Glutes',
+  },
+  pushup: {
+    image:
+      'https://images.unsplash.com/photo-1598971639058-fab3c3109a00?auto=format&fit=crop&w=700&q=80',
+    focus: 'Chest & Triceps',
+  },
+  lunge: {
+    image:
+      'https://images.unsplash.com/photo-1434682881908-b43d0467b798?auto=format&fit=crop&w=700&q=80',
+    focus: 'Single-Leg Strength',
+  },
+  bicep_curl: {
+    image:
+      'https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?auto=format&fit=crop&w=700&q=80',
+    focus: 'Biceps & Control',
+  },
+  plank: {
+    image:
+      'https://images.unsplash.com/photo-1566241142559-40e1dab266c6?auto=format&fit=crop&w=700&q=80',
+    focus: 'Deep Core Stability',
+  },
+  knee_raise: {
+    image:
+      'https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=700&q=80',
+    focus: 'Hip Flexors & Balance',
+  },
+  overhead_press: {
+    image:
+      'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=700&q=80',
+    focus: 'Deltoids & Upper Back',
+  },
+  lateral_raise: {
+    image:
+      'https://images.unsplash.com/photo-1583454110551-21f2fa2afe61?auto=format&fit=crop&w=700&q=80',
+    focus: 'Lateral Shoulders',
+  },
+  leg_raise: {
+    image:
+      'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=700&q=80',
+    focus: 'Lower Abdominals',
+  },
+  crunch: {
+    image:
+      'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?auto=format&fit=crop&w=700&q=80',
+    focus: 'Upper Core',
+  },
+};
+
 export const WORKOUT_PLANS = [
   {
     id: 'full_body_foundation',
     name: 'Full Body Workout',
-    badge: 'Full Body',
+    tagline: 'Compound strength meets real-time AI form correction.',
+    badge: 'Featured Program',
     category: 'Full Body',
     difficulty: 'Moderate',
     estimatedMinutes: 18,
     description:
-      'Balanced full-body routine combining lower-body strength, pressing, arm curls, and core stability with real-time Pose AI coaching.',
+      'Balanced full-body routine combining lower-body strength, pressing, arm curls, and core stability with live Pose AI tracking.',
     targetMuscles: ['Quads', 'Glutes', 'Chest', 'Biceps', 'Core'],
     equipment: ['Bodyweight', 'Light Dumbbells (Optional)'],
     bannerImage:
-      'https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?auto=format&fit=crop&w=900&q=80',
-    bannerFallback: 'https://placehold.co/640x240/162a3d/ffffff?text=Full+Body+Workout',
+      'https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?auto=format&fit=crop&w=1100&q=85',
     exercises: [
       {
         poseId: 'squat',
@@ -79,6 +132,7 @@ export const WORKOUT_PLANS = [
   {
     id: 'lower_body_power',
     name: 'Lower Body Strength',
+    tagline: 'Build unilateral stability, leg drive, and hip control.',
     badge: 'Lower Body',
     category: 'Strength',
     difficulty: 'Intermediate',
@@ -88,8 +142,7 @@ export const WORKOUT_PLANS = [
     targetMuscles: ['Quads', 'Glutes', 'Hamstrings', 'Hip Flexors'],
     equipment: ['Bodyweight'],
     bannerImage:
-      'https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=900&q=80',
-    bannerFallback: 'https://placehold.co/640x240/1b2f44/ffffff?text=Lower+Body+Strength',
+      'https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=1100&q=85',
     exercises: [
       {
         poseId: 'squat',
@@ -129,6 +182,7 @@ export const WORKOUT_PLANS = [
   {
     id: 'upper_body_sculpt',
     name: 'Upper Body Sculpt',
+    tagline: 'Clean pressing mechanics and isolated arm tension.',
     badge: 'Upper Body',
     category: 'Strength',
     difficulty: 'Moderate',
@@ -138,8 +192,7 @@ export const WORKOUT_PLANS = [
     targetMuscles: ['Chest', 'Shoulders', 'Biceps', 'Triceps'],
     equipment: ['Dumbbells or Resistance Band'],
     bannerImage:
-      'https://images.unsplash.com/photo-1598971639058-fab3c3109a00?auto=format&fit=crop&w=900&q=80',
-    bannerFallback: 'https://placehold.co/640x240/1b2f44/ffffff?text=Upper+Body+Sculpt',
+      'https://images.unsplash.com/photo-1598971639058-fab3c3109a00?auto=format&fit=crop&w=1100&q=85',
     exercises: [
       {
         poseId: 'pushup',
@@ -190,6 +243,7 @@ export const WORKOUT_PLANS = [
   {
     id: 'core_stability_flow',
     name: 'Core & Stability',
+    tagline: 'Precision trunk alignment and isometric hold endurance.',
     badge: 'Core Focus',
     category: 'Core',
     difficulty: 'Beginner – Moderate',
@@ -199,8 +253,7 @@ export const WORKOUT_PLANS = [
     targetMuscles: ['Abs', 'Transverse Core', 'Hip Flexors', 'Lower Back'],
     equipment: ['Exercise Mat'],
     bannerImage:
-      'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=900&q=80',
-    bannerFallback: 'https://placehold.co/640x240/132436/ffffff?text=Core+Stability',
+      'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1100&q=85',
     exercises: [
       {
         poseId: 'plank',
@@ -239,7 +292,7 @@ export const WORKOUT_PLANS = [
   },
 ];
 
-// Keep backwards-compatible flat export if anything imports it
+// Backwards-compatible flat export
 export const WORKOUT_PLAN_EXERCISES = WORKOUT_PLANS[0].exercises.map((ex, idx) => ({
   num: idx + 1,
   poseId: ex.poseId,
