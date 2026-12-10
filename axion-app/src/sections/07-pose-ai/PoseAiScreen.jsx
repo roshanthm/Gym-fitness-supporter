@@ -854,7 +854,7 @@ export default function PoseAiScreen() {
       poseDetected={Boolean(stats.pose_detected)}
       hasBackendFrame={hasBackendFrame}
       viewportError={viewportError}
-      flags={{ mirror, audio: poseAudioEnabled, voice }}
+      flags={{ mirror, audio: poseAudioEnabled, voice, skeleton: true }}
       onToggleFlag={handleToggleFlag}
       stats={stats}
       retainedError={retainedError}

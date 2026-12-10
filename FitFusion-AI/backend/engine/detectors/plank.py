@@ -134,7 +134,7 @@ class PlankDetection:
                     "left_chain": {"landmarks": ["LEFT_SHOULDER", "LEFT_HIP", "LEFT_ANKLE"], "min_valid": 3, "optional": True},
                     "right_chain": {"landmarks": ["RIGHT_SHOULDER", "RIGHT_HIP", "RIGHT_ANKLE"], "min_valid": 3, "optional": True},
                 },
-                vis_thresh=self.VISIBILITY_THRESHOLD,
+                vis_thresh=min(self.VISIBILITY_THRESHOLD, 0.45),
             )
 
             left_ok = rel["group_valid"].get("left_chain", False)

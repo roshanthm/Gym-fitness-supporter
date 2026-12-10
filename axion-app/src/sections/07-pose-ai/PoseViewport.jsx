@@ -119,8 +119,8 @@ export default function PoseViewport({
           width={640}
           height={480}
           className={`absolute inset-0 w-full h-full object-cover pointer-events-none z-20 ${
-            showLiveVideo && flags?.skeleton ? '' : 'hidden'
-          }`}
+            flags.mirror ? 'mirrored ' : ''
+          }${showLiveVideo && flags?.skeleton ? '' : 'hidden'}`}
         />
 
         {/* Offscreen frame-capture canvas (used only for JPEG capture) */}
