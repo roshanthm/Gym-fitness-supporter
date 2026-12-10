@@ -247,7 +247,7 @@ export default function PoseAiScreen() {
         reject(new Error('Camera opened but produced no video frames. Check camera privacy settings and try again.'));
       }, 5000);
       const onReady = () => {
-        if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0 && videoEl.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
           window.clearTimeout(timeout);
           cleanup();
           resolve();
@@ -338,13 +338,9 @@ export default function PoseAiScreen() {
             } catch (err) {
               if (err?.name !== 'AbortError' && loopActiveRef.current) {
                 consecutiveErrRef.current += 1;
-                if (consecutiveErrRef.current < 3) {
-                  setReconnecting(true);
-                } else {
-                  setReconnecting(false);
-                  setViewportError(err.message || 'Backend pose analysis failed.');
-                  await stopPoseCamera();
-                  return;
+                setReconnecting(true);
+                if (consecutiveErrRef.current >= 3) {
+                  setViewportError(err.message || 'Backend pose analysis reconnecting...');
                 }
               }
             } finally {
@@ -355,7 +351,8 @@ export default function PoseAiScreen() {
       }
 
       if (loopActiveRef.current && seqAtStart === requestSeqRef.current) {
-        frameTimerRef.current = setTimeout(tick, consecutiveErrRef.current > 0 ? 350 : 35);
+        const backoff = consecutiveErrRef.current >= 3 ? 1200 : consecutiveErrRef.current > 0 ? 400 : 35;
+        frameTimerRef.current = setTimeout(tick, backoff);
       }
     };
 
