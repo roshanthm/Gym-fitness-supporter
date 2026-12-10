@@ -1,6 +1,7 @@
 import { useAxion } from '../../context/AxionContext';
 
 const SCREENS = [
+  { id: 0, label: '00 Home' },
   { id: 1, label: '01 AI Coach' },
   { id: 3, label: '02 Live Run' },
   { id: 4, label: '03 Workouts' },

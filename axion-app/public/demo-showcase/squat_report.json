@@ -1,0 +1,319 @@
+{
+  "type": "squat",
+  "engine": "hybrid",
+  "engine_used": "hybrid",
+  "processed": true,
+  "file_name": "showcase_squat.mp4",
+  "video_url": "/demo-showcase/squat_annotated.mp4",
+  "counter": 7,
+  "total_reps": 7,
+  "clean_reps": 4,
+  "incomplete_reps": 0,
+  "form_score": 91,
+  "form_assessment": {
+    "form_score": 91,
+    "insufficient_data": false,
+    "status": "evaluated",
+    "completed_reps": 7,
+    "clean_reps": 4,
+    "imperfect_reps": 3,
+    "incomplete_reps": 0,
+    "detection_confidence": 98.4,
+    "penalty_breakdown": [
+      {
+        "code": "knee_too_tight",
+        "label": "Knee Alignment Warning",
+        "count": 1,
+        "penalty_per_rep": 30.0
+      },
+      {
+        "code": "feet_too_tight",
+        "label": "Stance Width Warning",
+        "count": 1,
+        "penalty_per_rep": 15.0
+      },
+      {
+        "code": "feet_too_wide",
+        "label": "Stance Width Warning",
+        "count": 1,
+        "penalty_per_rep": 15.0
+      }
+    ],
+    "summary": "7 completed • 4 clean • 3 imperfect • Confidence 98%"
+  },
+  "avg_inference_ms": 63.6,
+  "duration_sec": 17.1,
+  "details": [
+    {
+      "stage": "knee too tight",
+      "timestamp": 5,
+      "frame": "/demo-showcase/showcase_squat_0.jpg",
+      "explain": {
+        "code": "knee_too_tight",
+        "title": "Knee Alignment Warning",
+        "stage": "knee too tight",
+        "body_part": "Knees / Lower Body",
+        "measured_label": "Knee-to-ankle width ratio",
+        "measured_value": "0.86x",
+        "expected_range": "0.89x – 1.75x",
+        "correction": "Your knees are caving inward — press knees outward over mid-foot.",
+        "confidence": 0.979,
+        "severity": "major",
+        "weight": 30.0,
+        "timestamp": 5,
+        "timestamp_sec": 5.4
+      }
+    },
+    {
+      "stage": "feet too tight",
+      "timestamp": 10,
+      "frame": "/demo-showcase/showcase_squat_1.jpg",
+      "explain": {
+        "code": "feet_too_tight",
+        "title": "Stance Width Warning",
+        "stage": "feet too tight",
+        "body_part": "Feet / Stance",
+        "measured_label": "Foot-to-shoulder width ratio",
+        "measured_value": "0.61x",
+        "expected_range": "1.10x – 2.85x",
+        "correction": "Widen your stance closer to shoulder width.",
+        "confidence": 0.985,
+        "severity": "minor",
+        "weight": 15.0,
+        "timestamp": 10,
+        "timestamp_sec": 10.5
+      }
+    },
+    {
+      "stage": "feet too wide",
+      "timestamp": 16,
+      "frame": "/demo-showcase/showcase_squat_2.jpg",
+      "explain": {
+        "code": "feet_too_wide",
+        "title": "Stance Width Warning",
+        "stage": "feet too wide",
+        "body_part": "Feet / Stance",
+        "measured_label": "Foot-to-shoulder width ratio",
+        "measured_value": "3.55x",
+        "expected_range": "1.10x – 2.85x",
+        "correction": "Bring your feet slightly closer to shoulder width.",
+        "confidence": 0.988,
+        "severity": "minor",
+        "weight": 15.0,
+        "timestamp": 16,
+        "timestamp_sec": 16.1
+      }
+    }
+  ],
+  "rep_records": [
+    {
+      "rep_index": 1,
+      "side": "both",
+      "completed": true,
+      "clean": true,
+      "status": "clean",
+      "errors": [],
+      "severity": "none",
+      "quality_score": 100.0,
+      "rom_angle": 62.2,
+      "confidence": 0.986,
+      "start_timestamp": 0.6,
+      "end_timestamp": 1.6,
+      "timestamp": 1.6,
+      "duration_sec": 1.0,
+      "measurements": {
+        "min_knee_angle": 62.2,
+        "min_drop_ratio": 0.64,
+        "foot_shoulder_ratio": 2.06,
+        "knee_ankle_ratio": 1.12
+      },
+      "snapshot": "/demo-showcase/showcase_squat_rep_1.jpg"
+    },
+    {
+      "rep_index": 2,
+      "side": "both",
+      "completed": true,
+      "clean": true,
+      "status": "clean",
+      "errors": [],
+      "severity": "none",
+      "quality_score": 100.0,
+      "rom_angle": 44.0,
+      "confidence": 0.982,
+      "start_timestamp": 2.5,
+      "end_timestamp": 3.6,
+      "timestamp": 3.6,
+      "duration_sec": 1.1,
+      "measurements": {
+        "min_knee_angle": 44.0,
+        "min_drop_ratio": 0.56,
+        "foot_shoulder_ratio": 2.2,
+        "knee_ankle_ratio": 1.2
+      },
+      "snapshot": "/demo-showcase/showcase_squat_rep_2.jpg"
+    },
+    {
+      "rep_index": 3,
+      "side": "both",
+      "completed": true,
+      "clean": false,
+      "status": "imperfect",
+      "errors": [
+        {
+          "code": "knee_too_tight",
+          "label": "knee too tight",
+          "title": "Knee Alignment Warning",
+          "body_part": "Knees / Lower Body",
+          "measured_label": "Knee-to-ankle width ratio",
+          "measured_value": "0.86x",
+          "expected_range": "0.89x – 1.75x",
+          "correction": "Your knees are caving inward — press knees outward over mid-foot.",
+          "confidence": 0.979,
+          "severity": "major",
+          "weight": 30.0,
+          "timestamp": 5,
+          "timestamp_sec": 5.4
+        }
+      ],
+      "severity": "major",
+      "quality_score": 70.0,
+      "rom_angle": 156.4,
+      "confidence": 0.965,
+      "start_timestamp": 5.1,
+      "end_timestamp": 6.3,
+      "timestamp": 6.3,
+      "duration_sec": 1.2,
+      "measurements": {
+        "min_knee_angle": 156.4,
+        "min_drop_ratio": 0.75,
+        "foot_shoulder_ratio": 1.88,
+        "knee_ankle_ratio": 0.81
+      },
+      "snapshot": "/demo-showcase/showcase_squat_rep_3.jpg"
+    },
+    {
+      "rep_index": 4,
+      "side": "both",
+      "completed": true,
+      "clean": true,
+      "status": "clean",
+      "errors": [],
+      "severity": "none",
+      "quality_score": 100.0,
+      "rom_angle": 42.7,
+      "confidence": 0.975,
+      "start_timestamp": 7.6,
+      "end_timestamp": 8.5,
+      "timestamp": 8.5,
+      "duration_sec": 0.9,
+      "measurements": {
+        "min_knee_angle": 42.7,
+        "min_drop_ratio": 0.52,
+        "foot_shoulder_ratio": 2.15,
+        "knee_ankle_ratio": 1.15
+      },
+      "snapshot": "/demo-showcase/showcase_squat_rep_4.jpg"
+    },
+    {
+      "rep_index": 5,
+      "side": "both",
+      "completed": true,
+      "clean": false,
+      "status": "imperfect",
+      "errors": [
+        {
+          "code": "feet_too_tight",
+          "label": "feet too tight",
+          "title": "Stance Width Warning",
+          "body_part": "Feet / Stance",
+          "measured_label": "Foot-to-shoulder width ratio",
+          "measured_value": "0.61x",
+          "expected_range": "1.10x – 2.85x",
+          "correction": "Widen your stance closer to shoulder width.",
+          "confidence": 0.985,
+          "severity": "minor",
+          "weight": 15.0,
+          "timestamp": 10,
+          "timestamp_sec": 10.5
+        }
+      ],
+      "severity": "minor",
+      "quality_score": 85.0,
+      "rom_angle": 148.4,
+      "confidence": 0.984,
+      "start_timestamp": 10.4,
+      "end_timestamp": 11.0,
+      "timestamp": 11.0,
+      "duration_sec": 0.6,
+      "measurements": {
+        "min_knee_angle": 148.4,
+        "min_drop_ratio": 0.83,
+        "foot_shoulder_ratio": 0.61,
+        "knee_ankle_ratio": 1.64
+      },
+      "snapshot": "/demo-showcase/showcase_squat_rep_5.jpg"
+    },
+    {
+      "rep_index": 6,
+      "side": "both",
+      "completed": true,
+      "clean": true,
+      "status": "clean",
+      "errors": [],
+      "severity": "none",
+      "quality_score": 100.0,
+      "rom_angle": 58.5,
+      "confidence": 0.979,
+      "start_timestamp": 13.5,
+      "end_timestamp": 14.8,
+      "timestamp": 14.8,
+      "duration_sec": 1.3,
+      "measurements": {
+        "min_knee_angle": 58.5,
+        "min_drop_ratio": 0.6,
+        "foot_shoulder_ratio": 2.49,
+        "knee_ankle_ratio": 1.08
+      },
+      "snapshot": "/demo-showcase/showcase_squat_rep_6.jpg"
+    },
+    {
+      "rep_index": 7,
+      "side": "both",
+      "completed": true,
+      "clean": false,
+      "status": "imperfect",
+      "errors": [
+        {
+          "code": "feet_too_wide",
+          "label": "feet too wide",
+          "title": "Stance Width Warning",
+          "body_part": "Feet / Stance",
+          "measured_label": "Foot-to-shoulder width ratio",
+          "measured_value": "3.55x",
+          "expected_range": "1.10x – 2.85x",
+          "correction": "Bring your feet slightly closer to shoulder width.",
+          "confidence": 0.988,
+          "severity": "minor",
+          "weight": 15.0,
+          "timestamp": 16,
+          "timestamp_sec": 16.1
+        }
+      ],
+      "severity": "minor",
+      "quality_score": 85.0,
+      "rom_angle": 74.0,
+      "confidence": 0.984,
+      "start_timestamp": 16.0,
+      "end_timestamp": 17.1,
+      "timestamp": 17.1,
+      "duration_sec": 1.1,
+      "measurements": {
+        "min_knee_angle": 74.0,
+        "min_drop_ratio": 0.74,
+        "foot_shoulder_ratio": 3.67,
+        "knee_ankle_ratio": 0.85
+      },
+      "snapshot": "/demo-showcase/showcase_squat_rep_7.jpg"
+    }
+  ]
+}

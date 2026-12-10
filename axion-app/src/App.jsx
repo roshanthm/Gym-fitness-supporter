@@ -5,13 +5,14 @@ import TopNavBar from './components/common/TopNavBar';
 import CustomExerciseModal from './components/modals/CustomExerciseModal';
 import ProfileBaselineModal from './components/modals/ProfileBaselineModal';
 import { AxionProvider, useAxion } from './context/AxionContext';
+import HomeScreen from './sections/00-home/HomeScreen';
 import AiCoachScreen from './sections/01-ai-coach/AiCoachScreen';
 import LiveRunScreen from './sections/03-live-run/LiveRunScreen';
 import WorkoutsScreen from './sections/04-workouts/WorkoutsScreen';
 import PoseAiScreen from './sections/07-pose-ai/PoseAiScreen';
 import NutritionScreen from './sections/08-nutrition/NutritionScreen';
 
-const ORDERED_SCREENS = [1, 3, 4, 5, 7];
+const ORDERED_SCREENS = [0, 1, 3, 4, 5, 7];
 
 function AxionWorkspace() {
   const { activeScreen, setActiveScreen, viewMode } = useAxion();
@@ -54,6 +55,7 @@ function AxionWorkspace() {
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
+        <HomeScreen />
         <AiCoachScreen />
         <LiveRunScreen />
         <WorkoutsScreen />

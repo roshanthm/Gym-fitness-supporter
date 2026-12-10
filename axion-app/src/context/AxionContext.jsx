@@ -148,7 +148,7 @@ function buildSummaryMetrics(session, completionStatus, finishedAtMs) {
 }
 
 export function AxionProvider({ children }) {
-  const [activeScreen, setActiveScreen] = useState(1);
+  const [activeScreen, setActiveScreen] = useState(0);
   const [viewMode, setViewMode] = useState(getInitialViewMode);
   const lastStandardModeRef = useRef(viewMode === 'mobile' ? 'mobile' : 'desktop');
 
