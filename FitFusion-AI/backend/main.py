@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,9 +29,15 @@ FRONTEND_DIST_DIR = _AXION_DIST if _AXION_DIST.exists() else (BACKEND_DIR.parent
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    print("Preloading FitFusion-AI Hybrid Pose Engines (RTMPose ONNX + MediaPipe ML)...")
-    processor.preload()
-    print("FitFusion-AI engines ready.")
+    def _bg_preload():
+        try:
+            print("Preloading FitFusion-AI Hybrid Pose Engines (RTMPose ONNX + MediaPipe ML)...")
+            processor.preload()
+            print("FitFusion-AI engines ready.")
+        except Exception as err:
+            print(f"Background preload warning: {err}")
+
+    threading.Thread(target=_bg_preload, daemon=True).start()
     yield
     processor.stop_local_camera()
 
