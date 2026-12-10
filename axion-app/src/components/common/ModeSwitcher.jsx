@@ -3,15 +3,10 @@ import { useAxion } from '../../context/AxionContext';
 const MODES = [
   { id: 'desktop', label: 'Desktop' },
   { id: 'mobile', label: 'Mobile Preview' },
-  { id: 'presentation', label: 'Presentation' },
 ];
 
 export default function ModeSwitcher() {
   const { viewMode, switchViewMode } = useAxion();
-
-  if (viewMode === 'presentation') {
-    return null;
-  }
 
   return (
     <div

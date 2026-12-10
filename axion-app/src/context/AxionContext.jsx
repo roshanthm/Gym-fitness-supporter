@@ -149,7 +149,7 @@ function buildSummaryMetrics(session, completionStatus, finishedAtMs) {
 }
 
 export function AxionProvider({ children }) {
-  const [activeScreen, setActiveScreen] = useState(2);
+  const [activeScreen, setActiveScreen] = useState(1);
   const [viewMode, setViewMode] = useState(getInitialViewMode);
   const lastStandardModeRef = useRef(viewMode === 'mobile' ? 'mobile' : 'desktop');
 
@@ -192,6 +192,8 @@ export function AxionProvider({ children }) {
   const [videoResult, setVideoResult] = useState(null);
   const [videoSource, setVideoSource] = useState('');
   const [latestRealtimeSnapshot, setLatestRealtimeSnapshot] = useState(null);
+  const [trainingHistoryVersion, setTrainingHistoryVersion] = useState(0);
+  const persistedHistoryKeysRef = useRef(new Set());
   const [nativeFullscreenLost, setNativeFullscreenLost] = useState(false);
 
   const filePickerPendingRef = useRef(false);
@@ -274,6 +276,45 @@ export function AxionProvider({ children }) {
     }
   }, [guidedWorkoutHistory]);
 
+  // Backend already persists Pose AI video analyses; just notify Section 01 History to refresh
+  useEffect(() => {
+    if (!backendConnected || !videoResult || !videoResult.type) return;
+    setTrainingHistoryVersion((v) => v + 1);
+  }, [backendConnected, videoResult]);
+
+  useEffect(() => {
+    if (!backendConnected || !latestRealtimeSnapshot) return;
+    const ex = latestRealtimeSnapshot.exercise;
+    const reps = Number(latestRealtimeSnapshot.total_reps ?? latestRealtimeSnapshot.counter ?? 0);
+    const hold = Number(latestRealtimeSnapshot.duration_sec ?? latestRealtimeSnapshot.hold_sec ?? 0);
+    if (!ex || (reps <= 0 && hold <= 0)) return;
+
+    const stamp = latestRealtimeSnapshot.savedAt || latestRealtimeSnapshot.session_id || `${ex}_${reps}_${Math.round(hold)}`;
+    const key = `camera::${ex}::${stamp}`;
+    if (persistedHistoryKeysRef.current.has(key)) return;
+    persistedHistoryKeysRef.current.add(key);
+
+    poseApi
+      .saveTrainingHistory({
+        source_type: 'camera',
+        data_source: 'Pose AI Live Camera',
+        exercise: ex,
+        engine: latestRealtimeSnapshot.engine || 'unknown',
+        total_reps: reps,
+        duration_sec: hold || null,
+        hold_sec: ex === 'plank' ? hold || null : null,
+        form_score: latestRealtimeSnapshot.form_score ?? null,
+        confidence: latestRealtimeSnapshot.confidence ?? null,
+        total_errors: Number(latestRealtimeSnapshot.total_errors ?? 0),
+        details: Array.isArray(latestRealtimeSnapshot.details)
+          ? latestRealtimeSnapshot.details.slice(0, 30)
+          : [],
+        idempotency_key: key,
+      })
+      .then(() => setTrainingHistoryVersion((v) => v + 1))
+      .catch(() => {});
+  }, [backendConnected, latestRealtimeSnapshot]);
+
   const notifyFilePickerOpening = useCallback(() => {
     clearTimeout(filePickerTimerRef.current);
     filePickerPendingRef.current = true;
@@ -344,62 +385,18 @@ export function AxionProvider({ children }) {
   }, [notifyFilePickerClosed]);
 
   const switchViewMode = useCallback(
-    async (nextMode) => {
-      if (nextMode === 'presentation') {
-        lastStandardModeRef.current = viewMode === 'mobile' ? 'mobile' : 'desktop';
-        fullscreenSuspendedByPickerRef.current = false;
-        filePickerPendingRef.current = false;
-        setNativeFullscreenLost(false);
-        setActiveScreen(7);
-        setViewMode('presentation');
-        try {
-          const el = document.documentElement;
-          if (!document.fullscreenElement && el?.requestFullscreen) {
-            await el.requestFullscreen();
-          }
-        } catch {
-          setNativeFullscreenLost(true);
-          showToast('Presentation stage active (fullscreen permission declined)');
-        }
-        return;
-      }
-
+    (nextMode) => {
       const target = nextMode === 'mobile' ? 'mobile' : 'desktop';
       lastStandardModeRef.current = target;
-      fullscreenSuspendedByPickerRef.current = false;
-      filePickerPendingRef.current = false;
-      setNativeFullscreenLost(false);
       try {
         window.localStorage.setItem(VIEW_MODE_KEY, target);
       } catch {
         // Ignore storage errors
       }
-      if (document.fullscreenElement && document.exitFullscreen) {
-        try {
-          await document.exitFullscreen();
-        } catch {
-          // Ignore exit errors
-        }
-      }
       setViewMode(target);
     },
-    [viewMode, showToast]
+    []
   );
-
-  // Allow Escape key to intentionally exit Presentation Mode even if native fullscreen was suspended by file picker
-  useEffect(() => {
-    if (viewMode !== 'presentation') return undefined;
-    function handleKeyDown(e) {
-      if (e.key !== 'Escape') return;
-      const tag = document.activeElement?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-      if (!document.fullscreenElement) {
-        switchViewMode(lastStandardModeRef.current || 'desktop');
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [viewMode, switchViewMode]);
 
   const playPoseAudioFile = useCallback(
     (file) => {
@@ -969,6 +966,7 @@ export function AxionProvider({ children }) {
     setVideoSource,
     latestRealtimeSnapshot,
     setLatestRealtimeSnapshot,
+    trainingHistoryVersion,
     nativeFullscreenLost,
     notifyFilePickerOpening,
     notifyFilePickerClosed,

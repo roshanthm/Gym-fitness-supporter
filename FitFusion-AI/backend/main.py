@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import datetime
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -13,13 +14,16 @@ from pydantic import BaseModel
 from engine.coach_engine import CoachEngine
 from engine.detectors.utils import BACKEND_DIR, DEMO_DIR, MEDIA_DIR, STATIC_DIR
 from engine.hybrid_processor import HybridProcessor
+from engine.training_history import TrainingHistoryStore
 from engine.workout_tracker import WorkoutTracker
 
 processor = HybridProcessor()
 tracker = WorkoutTracker()
-coach_engine = CoachEngine(processor=processor, tracker=tracker)
+training_history = TrainingHistoryStore()
+coach_engine = CoachEngine(processor=processor, tracker=tracker, training_history=training_history)
 
-FRONTEND_DIST_DIR = BACKEND_DIR.parent / "frontend" / "dist"
+_AXION_DIST = BACKEND_DIR.parent.parent / "axion-app" / "dist"
+FRONTEND_DIST_DIR = _AXION_DIST if _AXION_DIST.exists() else (BACKEND_DIR.parent / "frontend" / "dist")
 
 
 @asynccontextmanager
@@ -105,6 +109,7 @@ async def realtime_frame(
     type: str = Query(...),
     session_id: str = Query("default"),
     engine: str = Query("auto"),
+    include_frame: bool = Query(True),
     frame: UploadFile = File(...),
 ):
     try:
@@ -114,6 +119,7 @@ async def realtime_frame(
             exercise_type=type,
             session_id=session_id,
             engine_mode=engine,
+            include_frame=include_frame,
         )
         return JSONResponse(result)
     except Exception as e:
@@ -186,6 +192,14 @@ async def upload_video(
             exercise_type=type,
             engine_mode=engine,
         )
+        try:
+            training_history.record_video_analysis(
+                result,
+                video_source=file.filename or out_name,
+                analysis_ref=out_name,
+            )
+        except Exception:
+            pass
         return JSONResponse(result)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -216,6 +230,14 @@ def analyze_demo(
         exercise_type=type,
         engine_mode=engine,
     )
+    try:
+        training_history.record_video_analysis(
+            result,
+            video_source=safe_name,
+            analysis_ref=out_name,
+        )
+    except Exception:
+        pass
     return JSONResponse(result)
 
 
@@ -278,6 +300,27 @@ def coach_chat(req: CoachChatRequest):
     )
 
 
+@app.post("/api/coach/chat/stream")
+def coach_chat_stream(req: CoachChatRequest):
+    def event_generator():
+        for evt in coach_engine.stream_response(
+            message=req.message,
+            history=req.history,
+            client_context=req.client_context,
+        ):
+            yield f"data: {json.dumps(evt, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @app.post("/api/coach/suggestions")
 def coach_suggestions(req: CoachSuggestionsRequest):
     return {
@@ -286,6 +329,54 @@ def coach_suggestions(req: CoachSuggestionsRequest):
             client_context=req.client_context,
         )
     }
+
+
+@app.post("/api/coach/mode-summary")
+def coach_mode_summary(req: CoachSuggestionsRequest):
+    return coach_engine.get_mode_intelligence(
+        mode=req.mode,
+        client_context=req.client_context,
+    )
+
+
+@app.get("/api/history/sessions")
+def list_history_sessions(
+    exercise: str = Query(None),
+    source_type: str = Query(None),
+    limit: int = Query(100),
+):
+    return {
+        "sessions": training_history.list_sessions(
+            exercise=exercise,
+            source_type=source_type,
+            limit=limit,
+        ),
+        "recurring_errors": training_history.get_recurring_errors(exercise=exercise),
+        "comparison": training_history.compare_sessions(
+            exercise=exercise,
+            source_type=source_type,
+        ),
+    }
+
+
+@app.post("/api/history/sessions")
+def save_history_session(payload: dict):
+    try:
+        record, created = training_history.save_session(payload)
+        return {"session": record, "created": created}
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
+
+@app.get("/api/history/compare")
+def compare_history_sessions(
+    exercise: str = Query(None),
+    source_type: str = Query(None),
+):
+    return training_history.compare_sessions(
+        exercise=exercise,
+        source_type=source_type,
+    )
 
 
 # Serve built Vue SPA if present
@@ -301,9 +392,17 @@ if (FRONTEND_DIST_DIR / "assets").exists():
 def serve_spa(full_path: str):
     if full_path.startswith("api/") or full_path.startswith("static/"):
         raise HTTPException(status_code=404, detail="Not found")
+    if full_path:
+        candidate = (FRONTEND_DIST_DIR / full_path).resolve()
+        try:
+            candidate.relative_to(FRONTEND_DIST_DIR.resolve())
+            if candidate.is_file():
+                return FileResponse(str(candidate))
+        except ValueError:
+            pass
     index_file = FRONTEND_DIST_DIR / "index.html"
     if index_file.exists():
         return FileResponse(str(index_file))
     return HTMLResponse(
-        "<h2>FitFusion-AI Backend Running</h2><p>Build the frontend in frontend/ to serve the UI.</p>"
+        "<h2>FitFusion-AI Backend Running</h2><p>Build axion-app (npm --prefix axion-app run build) to serve the UI.</p>"
     )

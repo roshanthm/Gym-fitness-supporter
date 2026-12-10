@@ -5,6 +5,10 @@
     },
     "2026-12-08": {
       "squat": 5
+    },
+    "2026-12-11": {
+      "bicep_curl": 8,
+      "plank": 16
     }
   },
   "sessions": [
@@ -21,7 +25,21 @@
       "count": 5,
       "errors": 4,
       "source": "realtime"
+    },
+    {
+      "timestamp": "2026-12-11 00:42:44",
+      "exercise": "bicep_curl",
+      "count": 8,
+      "errors": 8,
+      "source": "realtime"
+    },
+    {
+      "timestamp": "2026-12-11 01:00:03",
+      "exercise": "plank",
+      "count": 16,
+      "errors": 2,
+      "source": "realtime"
     }
   ],
-  "last_updated": "2026-12-08 20:08:22"
+  "last_updated": "2026-12-11 01:00:03"
 }

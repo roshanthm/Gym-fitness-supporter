@@ -123,11 +123,19 @@ export const poseApi = {
       body: payload,
     }),
 
-  sendRealtimeFrame: ({ type, sessionId, engine = 'auto', frameBlob, signal }) => {
+  sendRealtimeFrame: ({
+    type,
+    sessionId,
+    engine = 'auto',
+    frameBlob,
+    includeFrame = false,
+    signal,
+  }) => {
     const params = new URLSearchParams({
       type,
       session_id: sessionId,
       engine,
+      include_frame: includeFrame ? 'true' : 'false',
     });
     const fd = new FormData();
     fd.append('frame', frameBlob, 'frame.jpg');
@@ -226,6 +234,86 @@ export const poseApi = {
       },
     }),
 
+  streamCoachChat: async ({
+    message,
+    history = [],
+    clientContext = {},
+    signal,
+    onDelta,
+    onDone,
+  }) => {
+    const url = resolveBackendUrl('/api/coach/chat/stream');
+    let res;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message,
+          mode: 'Unified',
+          history,
+          client_context: clientContext,
+        }),
+        signal,
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      throw new Error('Backend server unreachable. Start FastAPI or set Backend URL.');
+    }
+
+    if (!res.ok) {
+      const detail = await parseError(res);
+      throw new Error(detail);
+    }
+
+    if (!res.body) {
+      throw new Error('Streaming is not supported in this browser response.');
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let doneMeta = null;
+
+    const processChunk = (chunk) => {
+      const lines = chunk.split('\n');
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const payloadStr = trimmed.slice(5).trim();
+        if (!payloadStr) continue;
+        try {
+          const evt = JSON.parse(payloadStr);
+          if (evt.type === 'delta' && evt.text) {
+            onDelta?.(evt.text);
+          } else if (evt.type === 'done') {
+            doneMeta = evt.meta || {};
+            onDone?.(doneMeta);
+          }
+        } catch {
+          // Ignore malformed SSE chunk
+        }
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop() || '';
+      for (const chunk of parts) {
+        processChunk(chunk);
+      }
+    }
+
+    if (buffer.trim()) {
+      processChunk(buffer);
+    }
+
+    return doneMeta;
+  },
+
   getCoachStatus: () => apiRequest('/api/coach/status'),
 
   getProactiveBrief: ({ mode = 'Power', clientContext = {} }) =>
@@ -245,4 +333,36 @@ export const poseApi = {
         client_context: clientContext,
       },
     }),
+
+  getCoachModeSummary: ({ mode = 'Power', clientContext = {} }) =>
+    apiRequest('/api/coach/mode-summary', {
+      method: 'POST',
+      body: {
+        mode,
+        client_context: clientContext,
+      },
+    }),
+
+  getTrainingHistory: ({ exercise = '', sourceType = '', limit = 100 } = {}) => {
+    const params = new URLSearchParams();
+    if (exercise && exercise !== 'all') params.set('exercise', exercise);
+    if (sourceType && sourceType !== 'all') params.set('source_type', sourceType);
+    if (limit) params.set('limit', String(limit));
+    const qs = params.toString();
+    return apiRequest(`/api/history/sessions${qs ? `?${qs}` : ''}`);
+  },
+
+  saveTrainingHistory: (payload) =>
+    apiRequest('/api/history/sessions', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  compareTrainingHistory: ({ exercise = '', sourceType = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (exercise && exercise !== 'all') params.set('exercise', exercise);
+    if (sourceType && sourceType !== 'all') params.set('source_type', sourceType);
+    const qs = params.toString();
+    return apiRequest(`/api/history/compare${qs ? `?${qs}` : ''}`);
+  },
 };

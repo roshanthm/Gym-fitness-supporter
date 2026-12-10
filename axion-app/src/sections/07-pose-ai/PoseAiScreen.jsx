@@ -91,6 +91,8 @@ export default function PoseAiScreen() {
   const [showBackendInput, setShowBackendInput] = useState(false);
   const [backendUrlInput, setBackendUrlInput] = useState(() => getApiBaseUrl());
   const [presentationPane, setPresentationPane] = useState('live'); // 'live' | 'video'
+  const [retainedError, setRetainedError] = useState(null);
+  const [liveSessionSummary, setLiveSessionSummary] = useState(null);
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -103,6 +105,7 @@ export default function PoseAiScreen() {
   const requestSeqRef = useRef(0);
   const inFlightRef = useRef(false);
   const consecutiveErrRef = useRef(0);
+  const retainedErrUntilRef = useRef(0);
 
   const prevRepsRef = useRef(0);
   const prevPoseIdRef = useRef(selectedPoseId);
@@ -251,21 +254,25 @@ export default function PoseAiScreen() {
       const w = v.videoWidth || 640;
       const h = v.videoHeight || 480;
       if (w > 0 && h > 0) {
-        canvas.width = w;
-        canvas.height = h;
+        const capW = Math.min(w, 480);
+        const capH = Math.max(1, Math.round((h / w) * capW));
+        if (canvas.width !== capW || canvas.height !== capH) {
+          canvas.width = capW;
+          canvas.height = capH;
+        }
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.save();
           if (selectedRef.current.mirror) {
             ctx.scale(-1, 1);
-            ctx.drawImage(v, -w, 0, w, h);
+            ctx.drawImage(v, -capW, 0, capW, capH);
           } else {
-            ctx.drawImage(v, 0, 0, w, h);
+            ctx.drawImage(v, 0, 0, capW, capH);
           }
           ctx.restore();
 
           const blob = await new Promise((resolve) =>
-            canvas.toBlob(resolve, 'image/jpeg', 0.78)
+            canvas.toBlob(resolve, 'image/jpeg', 0.72)
           );
 
           if (blob && loopActiveRef.current && seqAtStart === requestSeqRef.current) {
@@ -279,6 +286,7 @@ export default function PoseAiScreen() {
                 sessionId: sessionIdRef.current,
                 engine: selectedRef.current.engineMode,
                 frameBlob: blob,
+                includeFrame: false,
                 signal: ctrl.signal,
               });
 
@@ -289,6 +297,22 @@ export default function PoseAiScreen() {
                 setHasBackendFrame(true);
                 setStats(data);
                 setViewportError('');
+
+                // Retain detected active error for 3.2s so feedback never flickers away mid-rep
+                const nowMs = Date.now();
+                if (!data.pose_detected || data.pose_incomplete) {
+                  setRetainedError(null);
+                  retainedErrUntilRef.current = 0;
+                } else if (Array.isArray(data.active_errors) && data.active_errors.length > 0) {
+                  setRetainedError({
+                    ...data.active_errors[0],
+                    rep: data.total_reps != null ? Number(data.total_reps) + 1 : undefined,
+                    phase: data.stage || undefined,
+                  });
+                  retainedErrUntilRef.current = nowMs + 3200;
+                } else if (nowMs > retainedErrUntilRef.current) {
+                  setRetainedError(null);
+                }
               }
             } catch (err) {
               if (err?.name !== 'AbortError' && loopActiveRef.current) {
@@ -474,6 +498,7 @@ export default function PoseAiScreen() {
       return;
     }
     setLatestRealtimeSnapshot({
+      session_id: sessionIdRef.current,
       exercise: selectedPoseId,
       exercise_name: currentExercise?.name || selectedPoseId,
       engine: stats.engine,
@@ -484,8 +509,10 @@ export default function PoseAiScreen() {
       correct_hold_sec: Number(stats.correct_hold_sec || 0),
       form_score: Number(stats.form_score || 0),
       form_assessment: stats.form_assessment || null,
+      confidence: stats.form_assessment?.detection_confidence ?? stats.diagnostics?.landmark_confidence ?? null,
       total_errors: Number(stats.total_errors || 0),
-      errors: Array.isArray(stats.errors) ? stats.errors.slice(0, 6) : [],
+      errors: Array.isArray(stats.errors) ? stats.errors.slice(0, 15) : [],
+      rep_records: Array.isArray(stats.rep_records) ? stats.rep_records.slice(-20) : [],
       active_errors: Array.isArray(stats.active_errors) ? stats.active_errors : [],
       updated_at: new Date().toISOString(),
     });
@@ -676,6 +703,54 @@ export default function PoseAiScreen() {
         targetScreen: 7,
       });
 
+      // Build post-session summary and persist final camera snapshot before resetting
+      const errList = Array.isArray(stats.errors) ? stats.errors : [];
+      const mistakeMap = {};
+      for (const e of errList) {
+        const exp = e?.explain || e || {};
+        const title = exp.title || e?.stage || 'Form issue';
+        if (!mistakeMap[title]) {
+          mistakeMap[title] = {
+            title,
+            count: 0,
+            bodyPart: exp.body_part || '',
+            correction: exp.correction || '',
+          };
+        }
+        mistakeMap[title].count += 1;
+      }
+      const cleanR = Number(stats.clean_reps ?? 0);
+      const totalR = Number(stats.total_reps ?? count);
+      setLiveSessionSummary({
+        exerciseName: currentExercise?.name || selectedPoseId,
+        isPlank: selectedPoseId === 'plank',
+        holdSec: Number(stats.hold_sec ?? count),
+        totalReps: totalR,
+        cleanReps: cleanR,
+        imperfectReps: Math.max(0, totalR - cleanR),
+        formScore: Number(stats.form_assessment?.form_score ?? stats.form_score ?? 0),
+        topMistakes: Object.values(mistakeMap).sort((a, b) => b.count - a.count),
+      });
+
+      setLatestRealtimeSnapshot({
+        session_id: sessionIdRef.current,
+        savedAt: new Date().toISOString(),
+        exercise: selectedPoseId,
+        exercise_name: currentExercise?.name || selectedPoseId,
+        engine: stats.engine,
+        total_reps: totalR,
+        clean_reps: cleanR,
+        incomplete_reps: Number(stats.incomplete_reps || 0),
+        hold_sec: Number(stats.hold_sec || 0),
+        correct_hold_sec: Number(stats.correct_hold_sec || 0),
+        form_score: Number(stats.form_assessment?.form_score ?? stats.form_score ?? 0),
+        form_assessment: stats.form_assessment || null,
+        confidence: stats.form_assessment?.detection_confidence ?? stats.diagnostics?.landmark_confidence ?? null,
+        total_errors: Number(stats.total_errors || errList.length),
+        errors: errList.slice(0, 20),
+        rep_records: Array.isArray(stats.rep_records) ? stats.rep_records.slice(-20) : [],
+      });
+
       refreshStats();
 
       showToast(
@@ -683,6 +758,7 @@ export default function PoseAiScreen() {
           saved?.goal_percentage ?? 0
         }% daily goal)!`
       );
+      setRetainedError(null);
       await resetPoseSession(true);
     } catch (err) {
       setViewportError(err.message || 'Failed to record set to backend.');
@@ -781,6 +857,7 @@ export default function PoseAiScreen() {
       flags={{ mirror, audio: poseAudioEnabled, voice }}
       onToggleFlag={handleToggleFlag}
       stats={stats}
+      retainedError={retainedError}
       isPresentation={viewMode === 'presentation'}
     />
   );
@@ -792,7 +869,13 @@ export default function PoseAiScreen() {
       plankHoldSec={Number(stats.hold_sec || 0)}
       cameraActive={cameraActive}
       savingSet={savingSet}
-      onReset={() => resetPoseSession(false)}
+      retainedError={retainedError}
+      liveSessionSummary={liveSessionSummary}
+      onDismissSummary={() => setLiveSessionSummary(null)}
+      onReset={() => {
+        setRetainedError(null);
+        resetPoseSession(false);
+      }}
       onSaveSet={savePoseSet}
     />
   );

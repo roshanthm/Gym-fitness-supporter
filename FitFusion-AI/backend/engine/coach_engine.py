@@ -94,97 +94,236 @@ def _detect_exercise_id(text: str, catalog_map: dict, history: list) -> str | No
 
 
 def _classify_intent(text: str, history: list, has_video: bool) -> str:
-    lower = (text or "").lower()
+    lower = (text or "").lower().strip()
 
-    if any(k in lower for k in ["improved", "improvement", "better than", "compared to", "has my form"]):
-        return "form_improvement_check"
-
-    if any(k in lower for k in ["which exercise", "what exercise", "practise", "practice next"]):
-        return "exercise_priority"
-
+    # 1. Progress & Training History Comparisons (check multi-session / recurring first)
     if any(
         k in lower
         for k in [
-            "video",
-            "upload",
-            "last analysis",
-            "last report",
-            "report",
-            "these mistakes",
-            "mistakes",
-            "form score",
-            "explain my last",
+            "has my form improved",
+            "form improved",
+            "improved",
+            "improvement",
+            "better than",
+            "compared to",
+            "progress",
+            "training history",
+            "previous session",
+            "saved session",
+            "most common",
+            "recurring error",
+            "which exercise should i",
+            "what exercise should i",
+            "practise",
+            "practice next",
+            "what should i improve",
+            "next session",
+            "next workout",
+            "this week",
+            "my stats",
+            "consistency",
         ]
     ):
-        if "video" in lower or "last" in lower or "report" in lower or "these mistakes" in lower or has_video:
-            return "video_analysis_review"
+        return "progress_history"
 
+    # 2. Explicit Personalised Pose AI Diagnostics
+    if any(
+        k in lower
+        for k in [
+            "last analysis",
+            "last report",
+            "last squat",
+            "last video",
+            "last lunge",
+            "last plank",
+            "last curl",
+            "video analysis",
+            "video report",
+            "video session",
+            "squat video",
+            "lunge video",
+            "plank video",
+            "curl video",
+            "explain my",
+            "my mistakes",
+            "mistakes did i",
+            "these mistakes",
+            "detected error",
+            "form score",
+        ]
+    ):
+        return "pose_diagnostics"
+
+    # 3. Workout Planning
     if any(
         k in lower
         for k in [
             "build a training plan",
             "training plan",
             "workout plan",
+            "weekly split",
             "program",
-            "schedule",
             "routine",
-            "what workout",
             "recommend a workout",
+            "what workout",
         ]
     ):
-        return "build_training_plan"
+        return "workout_planning"
 
+    # 4. Nutrition & Dietary Knowledge
     if any(
         k in lower
         for k in [
-            "progress",
-            "history",
-            "today",
-            "this week",
-            "stats",
-            "consistency",
-            "improve in my next",
-            "next session",
-            "next workout",
-            "what should i improve",
-            "skipped",
-            "incomplete",
+            "unhealthy",
+            "healthy food",
+            "foods are healthy",
+            "foods should i",
+            "foods to limit",
+            "avoid eating",
+            "junk food",
+            "food",
+            "foods",
+            "eat",
+            "eating",
+            "diet",
+            "nutrition",
+            "protein",
+            "carb",
+            "carbs",
+            "fat",
+            "fats",
+            "fiber",
+            "sugar",
+            "salt",
+            "sodium",
+            "processed",
+            "snack",
+            "snacks",
+            "breakfast",
+            "lunch",
+            "dinner",
+            "meal",
+            "meals",
+            "calorie",
+            "kcal",
+            "hydrate",
+            "hydration",
+            "water",
+            "drink",
         ]
     ):
-        return "progress_and_next_session"
+        return "nutrition"
 
+    # 5. Recovery & Wellness
+    if any(
+        k in lower
+        for k in [
+            "recovery",
+            "recover",
+            "rest between sets",
+            "rest day",
+            "muscle soreness",
+            "soreness",
+            "sore",
+            "doms",
+            "sleep",
+            "fatigue",
+            "overtraining",
+            "warm up",
+            "warmup",
+            "cool down",
+            "stretch",
+        ]
+    ):
+        return "recovery_wellness"
+
+    # 6. General Fitness Knowledge
+    if any(
+        k in lower
+        for k in [
+            "stamina",
+            "endurance",
+            "cardio",
+            "strength training",
+            "work out every day",
+            "exercise every day",
+            "beginner",
+            "start exercising",
+            "flexibility",
+            "mobility",
+            "aerobic",
+            "how often should",
+            "how many days",
+        ]
+    ):
+        return "general_fitness"
+
+    # 7. Exercise Technique
     if any(
         k in lower
         for k in [
             "technique",
-            "form",
-            "inconsistent",
+            "how do i do",
+            "how to do",
+            "correct form",
             "posture",
             "camera",
-            "how do i do",
             "setup",
             "cue",
             "fix my",
+            "squat",
+            "lunge",
+            "plank",
+            "bicep",
+            "curl",
+            "pushup",
+            "push-up",
         ]
     ):
-        return "exercise_coaching"
+        if "video" in lower and has_video:
+            return "pose_diagnostics"
+        return "exercise_technique"
 
-    if any(k in lower for k in ["diet", "eat", "meal", "calorie", "kcal", "nutrition", "protein", "hydrate"]):
-        return "nutrition_guidance"
+    # 8. General Conversation / Greetings
+    if any(
+        k in lower
+        for k in [
+            "hello",
+            "hi ",
+            "hey",
+            "good morning",
+            "good evening",
+            "thank",
+            "who are you",
+            "what can you do",
+            "help me",
+        ]
+    ) or lower in ("hi", "hey", "hello", "help"):
+        return "general_conversation"
 
-    if history:
+    follow_up_phrases = [
+        "tell me more",
+        "explain more",
+        "more detail",
+        "why?",
+        "what about",
+        "examples",
+        "how so",
+        "and that",
+    ]
+    if history and any(p in lower for p in follow_up_phrases):
         for msg in reversed(history):
             if msg.get("intent"):
                 return msg["intent"]
-    return "progress_and_next_session"
+    return "general_fitness"
 
 
 def _mode_framing(mode: str) -> str:
     if mode == "Mindset":
-        return "Mindset focus: maintain calm breathing cadence and deliberate tempo through each repetition."
+        return "Mindset focus: build consistent weekly habits, calm breathing cadence, and full workout completion."
     if mode == "Balance":
-        return "Balance focus: prioritize symmetric joint alignment and controlled range of motion over speed."
-    return "Power focus: maintain crisp execution under progressive working sets and measurable targets."
+        return "Balance focus: prioritize joint alignment, stability, and controlled movement tempo."
+    return "Power focus: prioritize crisp rep execution, working-set intensity, and measurable strength output."
 
 
 def _plan_for_exercise(ex_id: str, workout_plans: list) -> dict | None:
@@ -205,9 +344,10 @@ class CoachEngine:
       without fabricating metrics or modifying Pose AI logic.
     """
 
-    def __init__(self, processor, tracker):
+    def __init__(self, processor, tracker, training_history=None):
         self.processor = processor
         self.tracker = tracker
+        self.training_history = training_history
 
     def get_provider_status(self) -> dict:
         gemini_key = _load_backend_env_var("GEMINI_API_KEY", "")
@@ -219,16 +359,118 @@ class CoachEngine:
             "fallback_available": True,
         }
 
+    def get_mode_intelligence(self, mode: str = "Power", client_context: dict = None) -> dict:
+        bundle = self._build_grounding_bundle(client_context or {})
+        stats = bundle["stats"]
+        saved_sessions = bundle["saved_sessions"]
+        guided = bundle["guided_history"]
+        recurring = bundle["recurring_errors"]
+
+        week_reps = int(stats.get("week", {}).get("total_reps", 0))
+        week_days = int(stats.get("week", {}).get("days_worked_out", 0))
+        weekly_goal = int(stats.get("goals", {}).get("weekly", {}).get("total_workouts", 5))
+
+        clean_totals = [
+            (int(s["clean_reps"]), int(s["total_reps"]))
+            for s in saved_sessions
+            if s.get("clean_reps") is not None and s.get("total_reps")
+        ]
+        clean_pct = (
+            f"{round(sum(c for c, _ in clean_totals) / sum(t for _, t in clean_totals) * 100)}%"
+            if clean_totals and sum(t for _, t in clean_totals) > 0
+            else "N/A"
+        )
+        scored = [float(s["form_score"]) for s in saved_sessions if s.get("form_score") is not None]
+        avg_score = f"{round(sum(scored) / len(scored))}/100" if scored else "N/A"
+
+        completed_guided = sum(1 for g in guided if g.get("completionStatus") == "completed")
+        guided_rate = (
+            f"{round((completed_guided / len(guided)) * 100)}%"
+            if guided
+            else "N/A"
+        )
+
+        plank_holds = [
+            float(s["hold_sec"])
+            for s in saved_sessions
+            if s.get("exercise") == "plank" and s.get("hold_sec") is not None
+        ]
+        best_plank = f"{max(plank_holds):.1f}s" if plank_holds else "N/A"
+        total_err_events = sum(int(s.get("error_count", 0)) for s in saved_sessions)
+        top_err = recurring[0]["title"] if recurring else "None logged"
+
+        definitions = {
+            "Power": {
+                "mode": "Power",
+                "headline": "Strength, Rep Output & Intensity",
+                "explanation": "Focuses on working-set rep quality, progressive load, and measurable strength output.",
+                "user_benefit": "Helps prioritize clean working reps and structured progression targets.",
+                "metrics": [
+                    {"label": "Weekly Reps/s", "value": str(week_reps)},
+                    {"label": "Clean Rep Ratio", "value": clean_pct},
+                    {"label": "Avg Form Score", "value": avg_score},
+                ],
+                "recommendation": (
+                    "Push clean working-set volume while keeping rep quality high."
+                    if week_reps > 0
+                    else "Complete a strength set in Workouts or Pose AI to establish your baseline."
+                ),
+            },
+            "Mindset": {
+                "mode": "Mindset",
+                "headline": "Consistency, Habits & Adherence",
+                "explanation": "Focuses on weekly training rhythm, finishing planned workouts, and sustainable pacing.",
+                "user_benefit": "Keeps your training streak measurable without burnout or skipped sets.",
+                "metrics": [
+                    {"label": "Active Days", "value": f"{week_days}/{weekly_goal}"},
+                    {"label": "Plan Completion", "value": guided_rate},
+                    {"label": "Saved Sessions", "value": str(len(saved_sessions))},
+                ],
+                "recommendation": (
+                    f"Log {max(0, weekly_goal - week_days)} more active day(s) to hit your weekly consistency target."
+                    if week_days < weekly_goal
+                    else "Weekly consistency target met — maintain steady recovery and habit rhythm."
+                ),
+            },
+            "Balance": {
+                "mode": "Balance",
+                "headline": "Stability, Alignment & Control",
+                "explanation": "Focuses on joint tracking, core bracing, and reducing repeated posture deviations.",
+                "user_benefit": "Targets recurring alignment issues and controlled tempo under fatigue.",
+                "metrics": [
+                    {"label": "Top Deviation", "value": top_err},
+                    {"label": "Best Plank Hold", "value": best_plank},
+                    {"label": "Saved Error Events", "value": str(total_err_events)},
+                ],
+                "recommendation": (
+                    f"Prioritize slow-tempo control to reduce '{top_err}'."
+                    if recurring
+                    else "Run a Squat or Plank check in Pose AI to baseline joint alignment and stability."
+                ),
+            },
+        }
+        return definitions.get(mode, definitions["Power"])
+
     def _build_grounding_bundle(self, client_context: dict) -> dict:
         stats = self.tracker.get_dashboard()
         catalog = self.processor.get_catalog()
         catalog_map = {item["id"]: item for item in catalog}
+
+        saved_sessions = self.training_history.list_sessions(limit=40) if self.training_history else []
+        recurring_errors = self.training_history.get_recurring_errors(limit=6) if self.training_history else []
+        progress_comparison = self.training_history.compare_sessions() if self.training_history else {
+            "status": "insufficient_data",
+            "comparisons": [],
+        }
 
         ctx = client_context or {}
         return {
             "stats": stats,
             "catalog": catalog,
             "catalog_map": catalog_map,
+            "saved_sessions": saved_sessions,
+            "recurring_errors": recurring_errors,
+            "progress_comparison": progress_comparison,
             "last_video": ctx.get("last_video_analysis") or None,
             "video_source": ctx.get("last_video_source") or "",
             "last_rt": ctx.get("last_realtime_stats") or None,
@@ -474,9 +716,290 @@ class CoachEngine:
             ]
 
         # ------------------------------------------------------------------
-        # 1. VIDEO ANALYSIS EXPLANATION
+        # 0. GENERAL CONVERSATION / NUTRITION / RECOVERY / GENERAL FITNESS
         # ------------------------------------------------------------------
-        if intent == "video_analysis_review":
+        lower_q = (message or "").lower()
+
+        if intent == "general_conversation":
+            is_simple_greet = lower_q.strip("!.? ") in ("hi", "hello", "hey", "good morning", "good evening")
+            return {
+                "title": "Axion Intelligence",
+                "answer": (
+                    "Hey! How can I help you today?"
+                    if is_simple_greet
+                    else "Hey! I'm Axion Intelligence. Ask me anything about fitness, nutrition, recovery, workout planning, or your saved Pose AI sessions."
+                ),
+                "mode": mode,
+                "intent": intent,
+                "response_style": "conversational",
+                "insights": [],
+                "sections": [],
+                "actions": [],
+                "follow_ups": [
+                    "Which foods are healthy?",
+                    "How can I improve my stamina?",
+                    "Explain my last squat analysis",
+                ],
+                "data_sources": ["Axion Intelligence"],
+                "provider": "deterministic_fallback",
+                "model": "axion_diagnostic_v2",
+                "fallback_used": True,
+                "fallback_reason": "deterministic_default",
+            }
+
+        if intent == "nutrition":
+            if "protein" in lower_q:
+                title = "Protein & Muscle Support"
+                answer = (
+                    "Protein provides amino acids that support muscle repair, tissue maintenance, and satiety. "
+                    "Public-health guidance (such as NHS/WHO) recommends including varied protein sources across meals rather than relying on a single food."
+                )
+                bullets = [
+                    "Lean animal sources: eggs, Greek yogurt, cottage cheese, chicken breast, turkey, and fish (salmon, tuna).",
+                    "Plant-based sources: lentils, chickpeas, black beans, tofu, tempeh, edamame, quinoa, and unsalted nuts/seeds.",
+                    "Practical approach: aim for a palm-sized protein portion at each main meal; individual needs vary by body size and activity level.",
+                ]
+            elif "before" in lower_q or "pre-workout" in lower_q or "pre workout" in lower_q:
+                title = "Pre-Workout Fueling"
+                answer = (
+                    "Before training, focus on easily digestible carbohydrates for energy paired with a moderate amount of protein, "
+                    "while keeping heavy fats and very high fiber lower right before exercise to avoid stomach discomfort."
+                )
+                bullets = [
+                    "1–3 hours before: oats with banana and yogurt, whole-grain toast with eggs, or rice with chicken/tofu.",
+                    "30–60 minutes before (light snack): a banana, a handful of berries, or a small fruit smoothie.",
+                    "Hydrate steadily with water leading up to the session.",
+                ]
+            elif "after" in lower_q or "post-workout" in lower_q or "post workout" in lower_q:
+                title = "Post-Workout Nutrition"
+                answer = (
+                    "After exercising, a balanced meal combining protein (for muscle repair) and carbohydrates (to replenish glycogen) "
+                    "along with fluids helps support recovery."
+                )
+                bullets = [
+                    "Examples: grilled fish or tofu with rice and vegetables, Greek yogurt with berries and oats, or a bean-and-quinoa bowl.",
+                    "Rehydrate with water, especially after sweaty or longer sessions.",
+                ]
+            elif "limit" in lower_q or "unhealthy" in lower_q or "avoid" in lower_q or "junk" in lower_q:
+                title = "Foods to Limit for General Health"
+                answer = (
+                    "WHO and NHS dietary guidelines recommend limiting ultra-processed foods high in added sugars, saturated/trans fats, and excess sodium, "
+                    "while focusing on whole, minimally processed foods. Frequency, portion size, and overall dietary patterns matter."
+                )
+                bullets = [
+                    "Sugary drinks & sweets: soft drinks, sweetened energy drinks, pastries, and candy.",
+                    "Highly processed snacks: packaged chips, instant noodles, and high-sodium snack foods.",
+                    "Processed meats & deep-fried foods: sausages, bacon, and frequently consumed fried fast foods.",
+                    "Practical swap: replace sugary drinks with water or unsweetened tea, and swap packaged snacks for fruit, yogurt, or unsalted nuts.",
+                ]
+            elif "breakfast" in lower_q:
+                title = "Balanced Breakfast Ideas"
+                answer = (
+                    "A balanced breakfast pairs complex carbohydrates, protein, and healthy fats or fiber to support steady morning energy."
+                )
+                bullets = [
+                    "Oatmeal topped with Greek yogurt, chia seeds, and berries.",
+                    "Scrambled or boiled eggs on whole-grain toast with spinach and tomato.",
+                    "Smoothie with milk or soy milk, banana, oats, and nut butter.",
+                ]
+            else:
+                title = "Healthy Foods & Balanced Nutrition"
+                answer = (
+                    "A healthy diet emphasizes minimally processed whole foods across vegetables, fruits, whole grains, lean proteins, and unsaturated fats, "
+                    "aligned with WHO and NHS balanced-plate guidance."
+                )
+                bullets = [
+                    "Vegetables & fruits: leafy greens, broccoli, peppers, berries, apples, and citrus for micronutrients and fiber.",
+                    "Whole grains & legumes: oats, brown rice, quinoa, whole-wheat bread, lentils, and chickpeas for steady energy.",
+                    "Proteins & healthy fats: fish, eggs, yogurt, tofu, beans, olive oil, avocado, and unsalted nuts.",
+                    "Individual calorie and macro needs vary by age, body size, and training load; avoid extreme restrictive diets.",
+                ]
+
+            return {
+                "title": title,
+                "answer": answer,
+                "mode": mode,
+                "intent": intent,
+                "response_style": "conversational",
+                "insights": [],
+                "sections": [
+                    {"heading": "Key Recommendations", "tag": "Guidance", "items": bullets},
+                    {
+                        "heading": "Evidence & Caveats",
+                        "tag": "General Consensus",
+                        "items": [
+                            "Based on general public-health consensus (WHO / NHS Eatwell principles); individual medical or allergy needs should be reviewed with a registered dietitian or clinician.",
+                        ],
+                    },
+                ],
+                "actions": [],
+                "follow_ups": [
+                    "What should I eat before a workout?",
+                    "Which foods are rich in protein?",
+                    "What is a balanced diet?",
+                ],
+                "data_sources": ["General Nutrition Consensus (WHO/NHS Principles)"],
+                "provider": "deterministic_fallback",
+                "model": "axion_diagnostic_v2",
+                "fallback_used": True,
+                "fallback_reason": "deterministic_default",
+            }
+
+        if intent == "recovery_wellness":
+            if "sore" in lower_q or "doms" in lower_q:
+                title = "Understanding Muscle Soreness (DOMS)"
+                answer = (
+                    "Delayed-onset muscle soreness (DOMS) typically peaks 24–72 hours after unfamiliar or higher-intensity exercise "
+                    "due to microscopic muscle fiber stress and localized inflammation as tissue adapts."
+                )
+                bullets = [
+                    "Light movement (walking, gentle cycling), adequate sleep, and hydration help comfort while recovering.",
+                    "Progress training volume gradually so soreness stays mild; sharp, sudden, or joint-specific pain warrants stopping and consulting a healthcare professional.",
+                ]
+            elif "between sets" in lower_q or "rest between" in lower_q:
+                title = "Rest Periods Between Sets"
+                answer = (
+                    "Rest duration between sets depends on your training goal: shorter rests emphasize endurance/conditioning, "
+                    "while longer rests preserve force output for heavier strength work."
+                )
+                bullets = [
+                    "Strength / heavy compound lifts: ~2–3 minutes between sets.",
+                    "Hypertrophy / general fitness: ~60–90 seconds between sets.",
+                    "Muscular endurance / circuits: ~30–60 seconds.",
+                ]
+            else:
+                title = "Why Recovery Matters"
+                answer = (
+                    "Exercise provides the training stimulus, while recovery (sleep, nutrition, and rest days) is when muscles repair, "
+                    "energy stores replenish, and performance actually adapts."
+                )
+                bullets = [
+                    "Aim for 7–9 hours of quality sleep and schedule lighter or rest days between intense sessions.",
+                    "Watch for persistent fatigue or declining rep quality as signs to dial back intensity.",
+                ]
+
+            return {
+                "title": title,
+                "answer": answer,
+                "mode": mode,
+                "intent": intent,
+                "response_style": "conversational",
+                "insights": [],
+                "sections": [{"heading": "Practical Recovery Guidance", "tag": "Guidance", "items": bullets}],
+                "actions": [],
+                "follow_ups": [
+                    "Can I work out every day?",
+                    "What should I eat after exercising?",
+                ],
+                "data_sources": ["General Exercise & Recovery Guidance"],
+                "provider": "deterministic_fallback",
+                "model": "axion_diagnostic_v2",
+                "fallback_used": True,
+                "fallback_reason": "deterministic_default",
+            }
+
+        if intent == "general_fitness":
+            if "stamina" in lower_q or "endurance" in lower_q:
+                title = "Building Stamina & Cardiovascular Endurance"
+                answer = (
+                    "Stamina improves when you gradually challenge your heart, lungs, and working muscles through consistent aerobic activity "
+                    "combined with progressive volume over weeks."
+                )
+                bullets = [
+                    "Follow WHO/NHS baseline activity guidance: aim for at least 150 minutes of moderate aerobic activity (brisk walking, cycling, swimming) per week, or 75 minutes vigorous.",
+                    "Mix steady-state Zone 2 sessions (conversational pace) with 1–2 shorter interval sessions per week.",
+                    "Increase total weekly duration gradually (e.g., ~10% per week) to avoid overreaching.",
+                ]
+            elif "cardio" in lower_q and "strength" in lower_q:
+                title = "Strength Training vs. Cardio"
+                answer = (
+                    "Strength training challenges muscles against resistance to build muscular strength, bone density, and joint stability, "
+                    "whereas cardio (aerobic exercise) trains the heart and lungs to sustain rhythmic movement over time."
+                )
+                bullets = [
+                    "Strength examples: squats, lunges, push-ups, bicep curls, planks (2+ days/week per WHO/NHS guidelines).",
+                    "Cardio examples: brisk walking, running, cycling, swimming (150+ min moderate/week).",
+                    "Combining both supports overall fitness, work capacity, and long-term health.",
+                ]
+            elif "every day" in lower_q:
+                title = "Working Out Every Day"
+                answer = (
+                    "Light daily movement (such as walking or mobility work) is generally healthy for most people, "
+                    "but doing high-intensity or heavy strength sessions on the same muscles every day without rest can impair recovery."
+                )
+                bullets = [
+                    "Alternate intense strength days with lower-intensity cardio, mobility, or dedicated rest days.",
+                    "Let muscle groups recover 48 hours after challenging resistance sessions.",
+                ]
+            elif "flexibility" in lower_q or "mobility" in lower_q:
+                title = "Improving Flexibility & Mobility"
+                answer = (
+                    "Flexibility improves through consistent, gentle stretching and moving joints through their full comfortable range of motion."
+                )
+                bullets = [
+                    "Use dynamic mobility before workouts (leg swings, arm circles, bodyweight squats).",
+                    "Hold static stretches (20–30 seconds, without bouncing or pain) after workouts when muscles are warm.",
+                ]
+            else:
+                title = "Starting & Structuring Fitness"
+                answer = (
+                    "For beginners, consistency matters more than intensity: start with 2–3 full-body sessions per week using controlled bodyweight movements "
+                    "alongside regular brisk walking."
+                )
+                bullets = [
+                    "Focus on fundamental patterns: squat, lunge, push, pull, and core brace (plank).",
+                    "Keep intensity manageable so you finish sessions feeling energized rather than exhausted.",
+                ]
+
+            return {
+                "title": title,
+                "answer": answer,
+                "mode": mode,
+                "intent": intent,
+                "response_style": "conversational",
+                "insights": [],
+                "sections": [{"heading": "Evidence-Based Guidance", "tag": "Guidance", "items": bullets}],
+                "actions": [{"type": "navigate", "screen": 4, "label": "Explore Workouts"}],
+                "follow_ups": [
+                    "What is the difference between strength training and cardio?",
+                    "Why is recovery important?",
+                    "Build a training plan based on my current workout level",
+                ],
+                "data_sources": ["General Fitness Consensus (WHO/NHS Guidelines)"],
+                "provider": "deterministic_fallback",
+                "model": "axion_diagnostic_v2",
+                "fallback_used": True,
+                "fallback_reason": "deterministic_default",
+            }
+
+        # ------------------------------------------------------------------
+        # 1. VIDEO / POSE AI ANALYSIS EXPLANATION
+        # ------------------------------------------------------------------
+        if intent == "pose_diagnostics":
+            # Fall back to latest saved video session from persistent history if React memory is empty
+            if not last_video:
+                saved_videos = [
+                    s for s in bundle.get("saved_sessions", []) if s.get("source_type") == "video"
+                ]
+                if saved_videos:
+                    sv = saved_videos[0]
+                    last_video = {
+                        "type": sv.get("exercise"),
+                        "form_score": sv.get("form_score"),
+                        "total_reps": sv.get("total_reps"),
+                        "clean_reps": sv.get("clean_reps"),
+                        "incomplete_reps": sv.get("incomplete_reps"),
+                        "hold_sec": sv.get("hold_sec"),
+                        "correct_hold_sec": sv.get("correct_hold_sec"),
+                        "form_assessment": {"insufficient_data": bool(sv.get("insufficient_data"))},
+                        "details": [
+                            {"stage": e.get("stage"), "timestamp": e.get("timestamp"), "explain": e}
+                            for e in (sv.get("errors") or [])
+                        ],
+                    }
+                    video_source = sv.get("video_source") or sv.get("video_name") or "Saved Video"
+                    data_sources.append(f"Persistent History ({video_source})")
+
             if not last_video:
                 return {
                     "title": "No Pose AI Report Available Yet",
@@ -623,45 +1146,46 @@ class CoachEngine:
             }
 
         # ------------------------------------------------------------------
-        # 2. FORM IMPROVEMENT CHECK ("Has my form improved?")
+        # 2. PROGRESS & FORM IMPROVEMENT CHECK
         # ------------------------------------------------------------------
-        if intent == "form_improvement_check":
+        if intent == "progress_history" and any(
+            k in lower_q for k in ["improved", "improvement", "better than", "compared to", "has my form"]
+        ):
             target_id = ex_id or (last_video.get("type") if last_video else None) or (last_rt.get("exercise") if last_rt else None)
-            ex_sessions = [s for s in recent_sessions if not target_id or s.get("exercise") == target_id]
             target_label = _clean_exercise_name(target_id, catalog_map) if target_id else "All Exercises"
+            comp_data = bundle.get("progress_comparison") or {}
+            comp_list = [
+                c for c in (comp_data.get("comparisons") or [])
+                if not target_id or c.get("exercise") == target_id
+            ]
+            comparable = [c for c in comp_list if c.get("status") != "insufficient_data"]
 
-            if len(ex_sessions) >= 2:
-                # recent_sessions is newest-first
-                newest = ex_sessions[0]
-                older = ex_sessions[1]
-                new_rate = round(int(newest.get("errors", 0)) / max(1, int(newest.get("count", 1))), 2)
-                old_rate = round(int(older.get("errors", 0)) / max(1, int(older.get("count", 1))), 2)
-                delta = round(old_rate - new_rate, 2)
-                trend = "improved (fewer errors per rep)" if delta > 0 else ("more errors per rep" if delta < 0 else "unchanged")
-
-                observed_items = [
-                    f"Latest saved {target_label} session ({newest.get('timestamp')}): {newest.get('count')} reps/s with {newest.get('errors')} errors ({new_rate} err/rep).",
-                    f"Previous saved session ({older.get('timestamp')}): {older.get('count')} reps/s with {older.get('errors')} errors ({old_rate} err/rep).",
+            if comparable:
+                top_c = comparable[0]
+                c_ex_name = _clean_exercise_name(top_c["exercise"], catalog_map)
+                observed_items = [top_c["summary"]]
+                status_text = top_c["status"].replace("_", " ").title()
+                answer = (
+                    f"Compatible {c_ex_name} comparison ({top_c['source_type']}, {top_c['engine']}, "
+                    f"{top_c['session_count']} sessions): {status_text}. {top_c['summary']}"
+                )
+                compare_items = [
+                    f"Continue saving {c_ex_name} {top_c['source_type']} sessions using {top_c['engine']} so comparisons remain apples-to-apples."
                 ]
-                if last_video:
-                    observed_items.append(
-                        f"Current video report ({_clean_exercise_name(last_video.get('type', ''), catalog_map)}): form score {last_video.get('form_score')}/100."
-                    )
-                answer = f"Comparing your two most recent saved {target_label} sessions, your error rate is {trend} ({old_rate} → {new_rate} errors/rep)."
-                compare_items = [f"Track error rate below {new_rate} errors/rep on your next saved session."]
             else:
+                ex_sessions = [s for s in recent_sessions if not target_id or s.get("exercise") == target_id]
                 observed_items = [
-                    f"Only {len(ex_sessions)} saved backend session(s) exist for {target_label}, which is insufficient for a multi-session trend comparison.",
+                    f"Comparable multi-session Pose AI history for {target_label} is currently insufficient ({len(comp_list)} group(s) with <2 compatible sessions; {len(ex_sessions)} legacy stat row(s)).",
                 ]
                 if last_video:
                     observed_items.append(
                         f"Current baseline from video report: {_clean_exercise_name(last_video.get('type', ''), catalog_map)} scored {last_video.get('form_score')}/100."
                     )
                 answer = (
-                    f"There is not enough multi-session history for {target_label} to confirm whether form has improved over time yet. "
-                    "I have recorded your current baseline so you can compare after saving another Pose AI set or video."
+                    f"Insufficient historical data to confirm whether {target_label} form has improved yet. "
+                    "At least 2 compatible sessions (same exercise, same source type, same engine) are required for a valid comparison."
                 )
-                compare_items = ["Save at least 2 Pose AI sets or video reviews for the same exercise to compare error rates and form scores."]
+                compare_items = ["Save at least 2 compatible camera sessions or 2 video analyses for the same exercise and engine."]
 
             return {
                 "title": f"Form Trend Check · {target_label}",
@@ -670,25 +1194,24 @@ class CoachEngine:
                 "intent": intent,
                 "insights": [
                     {"label": "Scope", "value": target_label, "kind": "observed"},
-                    {"label": "Saved Sessions", "value": str(len(ex_sessions)), "kind": "observed"},
+                    {"label": "Comparison Status", "value": comparable[0]["status"].replace("_", " ").title() if comparable else "Insufficient Data", "kind": "observed"},
                     {"label": "Video Baseline", "value": f"{last_video.get('form_score')}/100" if last_video else "None", "kind": "observed"},
                 ],
                 "sections": make_five_part_sections(
                     observed=observed_items,
-                    why_matters=["Comparing error rate per repetition across sessions shows whether alignment cues are sticking under fatigue."],
-                    practise=[f"Complete a controlled set of {target_label if target_id else 'your target exercise'} in Pose AI and click Finish & Save."],
+                    why_matters=["Comparing only compatible sessions (same exercise, camera vs video, and engine) prevents misleading progress claims."],
+                    practise=[f"Complete a controlled set of {target_label if target_id else 'your target exercise'} in Pose AI and save the session."],
                     next_session=[_mode_framing(mode)],
                     compare_target=compare_items,
                 ),
                 "actions": [
                     {"type": "launch_pose", "poseId": target_id or "squat", "label": f"Run {target_label if target_id else 'Squat'} in Pose AI"},
-                    {"type": "navigate", "screen": 6, "label": "View Analytics"},
                 ],
                 "follow_ups": [
                     "What should I improve?",
                     "Build a training plan based on my current workout level",
                 ],
-                "data_sources": data_sources,
+                "data_sources": data_sources + ["Persistent Training History (/api/history/compare)"],
                 "provider": "deterministic_fallback",
                 "model": "axion_diagnostic_v2",
                 "fallback_used": True,
@@ -698,7 +1221,9 @@ class CoachEngine:
         # ------------------------------------------------------------------
         # 3. EXERCISE PRIORITY ("Which exercise should I practise?")
         # ------------------------------------------------------------------
-        if intent == "exercise_priority":
+        if intent == "progress_history" and any(
+            k in lower_q for k in ["which exercise", "what exercise", "practise", "practice next"]
+        ):
             error_by_ex = {}
             count_by_ex = {}
             for s in recent_sessions:
@@ -760,7 +1285,7 @@ class CoachEngine:
         # ------------------------------------------------------------------
         # 4. BUILD ADAPTIVE TRAINING PLAN
         # ------------------------------------------------------------------
-        if intent == "build_training_plan":
+        if intent == "workout_planning":
             lower_msg = message.lower()
             incomplete_runs = [h for h in guided_history if h.get("completionStatus") in ("ended_early", "completed_with_skips")]
             completed_runs = [h for h in guided_history if h.get("completionStatus") == "completed"]
@@ -840,7 +1365,7 @@ class CoachEngine:
         # ------------------------------------------------------------------
         # 5. EXERCISE TECHNIQUE COACHING
         # ------------------------------------------------------------------
-        if intent == "exercise_coaching" or ex_id:
+        if intent == "exercise_technique":
             target_id = ex_id or (last_video.get("type") if last_video else None) or "squat"
             meta = catalog_map.get(target_id)
             target_name = _clean_exercise_name(target_id, catalog_map)
@@ -907,7 +1432,7 @@ class CoachEngine:
                 "title": f"{target_name} Technique & Diagnostics",
                 "answer": f"Diagnostic breakdown for {target_name}, separating recorded Axion observations from technique and camera setup.",
                 "mode": mode,
-                "intent": "exercise_coaching",
+                "intent": "exercise_technique",
                 "insights": [
                     {"label": "Exercise", "value": target_name, "kind": "observed"},
                     {"label": "Today / Goal", "value": f"{today_ex_done}/{daily_goal or '--'}", "kind": "observed"},
@@ -927,47 +1452,6 @@ class CoachEngine:
                     "Has my form improved?",
                 ],
                 "data_sources": data_sources,
-                "provider": "deterministic_fallback",
-                "model": "axion_diagnostic_v2",
-                "fallback_used": True,
-                "fallback_reason": "deterministic_default",
-            }
-
-        # ------------------------------------------------------------------
-        # 6. NUTRITION QUERY
-        # ------------------------------------------------------------------
-        if intent == "nutrition_guidance":
-            logged_kcal = bundle["logged_kcal"]
-            return {
-                "title": "Nutrition & Fueling Check",
-                "answer": f"You currently have {logged_kcal} kcal logged in Diet Plan today (Axion tracks logged meals, not estimated calorie burn).",
-                "mode": mode,
-                "intent": intent,
-                "insights": [
-                    {"label": "Logged Meals", "value": f"{logged_kcal} kcal", "kind": "observed"},
-                    {"label": "Active Goal", "value": bundle["athlete_goal"], "kind": "observed"},
-                ],
-                "sections": [
-                    {
-                        "heading": "1. What Was Observed",
-                        "tag": "Observed",
-                        "items": [f"Logged meals today: {logged_kcal} kcal against the 4-meal (1,850 kcal) template."],
-                    },
-                    {
-                        "heading": "2. General Fueling Guidance",
-                        "tag": "Guidance",
-                        "items": [
-                            "Log your meals inside Diet Plan to track daily intake accurately.",
-                            _mode_framing(mode),
-                        ],
-                    },
-                ],
-                "actions": [{"type": "navigate", "screen": 5, "label": "Open Diet Plan"}],
-                "follow_ups": [
-                    "What should I focus on in my next workout?",
-                    "Build a training plan based on my current workout level",
-                ],
-                "data_sources": data_sources + ["Diet Plan Context (loggedKcal)"],
                 "provider": "deterministic_fallback",
                 "model": "axion_diagnostic_v2",
                 "fallback_used": True,
@@ -1040,7 +1524,6 @@ class CoachEngine:
             actions.append({"type": "start_workout", "planId": "full_body_foundation", "label": "Start Full Body Workout"})
         if weakest_ex:
             actions.append({"type": "launch_pose", "poseId": weakest_ex, "label": f"Practise {_clean_exercise_name(weakest_ex, catalog_map)}"})
-        actions.append({"type": "navigate", "screen": 6, "label": "Open Analytics"})
 
         return {
             "title": "Training Progress & Next-Session Strategy",
@@ -1094,45 +1577,85 @@ class CoachEngine:
             if clean_m and clean_m not in candidate_models:
                 candidate_models.append(clean_m)
 
-        system_prompt = (
-            "You are AXION INTELLIGENCE ('Your intelligent training companion'). "
-            "You interpret real Pose AI reports, workout history, and live session telemetry. "
-            "STRICT RULES:\n"
-            "1. Use ONLY the verified telemetry and observations provided in DATA. Never invent numbers, reps, scores, timestamps, calories, or errors.\n"
-            "2. Never diagnose injuries, make medical claims, or guarantee injury prevention.\n"
-            "3. Distinguish observed facts from general training guidance.\n"
-            "4. If no Pose AI report exists in DATA, state that honestly.\n"
-            "5. Return strict JSON with keys:\n"
-            "   - title (string, concise)\n"
-            "   - answer (string, 2-4 clear sentences directly answering the user)\n"
-            "   - observed (array of 1-3 short strings)\n"
-            "   - why_it_matters (array of 1-2 short strings)\n"
-            "   - practise (array of 1-3 short strings)\n"
-            "   - next_session (array of 1-2 short strings)\n"
-            "   - compare_target (array of 1 short string)\n"
-            "   - follow_ups (array of 2-3 short natural follow-up questions)\n"
-            f"Coaching mode: {mode}."
+        intent = base_diag.get("intent", "general_fitness")
+        is_general_intent = intent in (
+            "general_fitness",
+            "nutrition",
+            "recovery_wellness",
+            "general_conversation",
         )
 
-        context_payload = {
-            "user_question": message,
-            "recent_history": history[-6:] if history else [],
-            "athlete_goal": bundle["athlete_goal"],
-            "last_video_analysis": bundle["last_video"],
-            "last_video_source": bundle["video_source"],
-            "last_realtime_stats": bundle["last_rt"],
-            "workout_stats": {
-                "today": bundle["stats"].get("today"),
-                "week": bundle["stats"].get("week"),
-                "goals": bundle["stats"].get("goals"),
-                "recent_sessions": bundle["stats"].get("recent_sessions", [])[:6],
-            },
-            "guided_workout_history": bundle["guided_history"][:5],
-            "deterministic_baseline": {
-                "title": base_diag.get("title"),
-                "insights": base_diag.get("insights"),
-            },
-        }
+        if is_general_intent:
+            system_prompt = (
+                "You are AXION INTELLIGENCE ('Your intelligent training companion'), a professional AI fitness and nutrition assistant. "
+                "Answer the user's general question directly, clearly, and conversationally.\n"
+                "STRICT RULES:\n"
+                "1. Answer the actual question naturally with concrete, practical examples. Do NOT bring up squat reports, rep counts, or Pose AI diagnostics unless the user asked.\n"
+                "2. Ground fitness and nutrition guidance in recognised public-health consensus (e.g., WHO, NHS, ACSM) when relevant, without inventing fake citations or study URLs.\n"
+                "3. Distinguish established guidance from individual variation; avoid extreme dieting, unsupported supplements, medical diagnoses, or guaranteed injury-prevention claims.\n"
+                "4. If the user asks about a medical symptom or sharp pain, advise consulting a qualified clinician.\n"
+                "5. Return strict JSON with keys:\n"
+                "   - title (string, concise topic title)\n"
+                "   - answer (string, 2-5 natural sentences directly answering the question)\n"
+                "   - sections (array of 1-3 objects with {heading, tag, items}, where tag is 'Guidance' or 'Evidence & Caveats' and items is an array of 2-4 concise bullets)\n"
+                "   - follow_ups (array of 2-3 short relevant follow-up questions)\n"
+                f"Coaching mode: {mode}. Intent: {intent}."
+            )
+            filtered_hist = [
+                m for m in (history[-6:] if history else [])
+                if m.get("intent") in (None, "general_fitness", "nutrition", "recovery_wellness", "general_conversation")
+            ]
+            context_payload = {
+                "user_question": message,
+                "intent": intent,
+                "recent_history": filtered_hist,
+                "athlete_goal": bundle["athlete_goal"],
+            }
+        else:
+            mode_info = self.get_mode_intelligence(mode, {})
+            system_prompt = (
+                "You are AXION INTELLIGENCE ('Your intelligent training companion'). "
+                "You interpret real Pose AI reports, persistent training history, and live session telemetry.\n"
+                "STRICT RULES:\n"
+                "1. Use ONLY the verified telemetry and observations provided in DATA. Never invent numbers, reps, scores, timestamps, calories, or improvement percentages.\n"
+                "2. Never diagnose injuries, make medical claims, or guarantee injury prevention.\n"
+                "3. Clearly distinguish directly observed facts from general training guidance.\n"
+                "4. For progress comparisons, rely strictly on progress_comparison (same exercise, same source_type, same engine). If insufficient_data, say so honestly.\n"
+                "5. Return strict JSON with keys:\n"
+                "   - title (string, concise)\n"
+                "   - answer (string, 2-4 clear sentences directly answering the user)\n"
+                "   - observed (array of 1-3 short strings)\n"
+                "   - why_it_matters (array of 1-2 short strings)\n"
+                "   - practise (array of 1-3 short strings)\n"
+                "   - next_session (array of 1-2 short strings)\n"
+                "   - compare_target (array of 1 short string)\n"
+                "   - follow_ups (array of 2-3 short natural follow-up questions)\n"
+                f"Coaching mode: {mode} ({mode_info.get('headline')})."
+            )
+            context_payload = {
+                "user_question": message,
+                "intent": intent,
+                "recent_history": history[-6:] if history else [],
+                "athlete_goal": bundle["athlete_goal"],
+                "mode_summary": mode_info,
+                "last_video_analysis": bundle["last_video"],
+                "last_video_source": bundle["video_source"],
+                "last_realtime_stats": bundle["last_rt"],
+                "saved_history_sessions": bundle["saved_sessions"][:10],
+                "recurring_errors": bundle["recurring_errors"],
+                "progress_comparison": bundle["progress_comparison"],
+                "workout_stats": {
+                    "today": bundle["stats"].get("today"),
+                    "week": bundle["stats"].get("week"),
+                    "goals": bundle["stats"].get("goals"),
+                    "recent_sessions": bundle["stats"].get("recent_sessions", [])[:6],
+                },
+                "guided_workout_history": bundle["guided_history"][:5],
+                "deterministic_baseline": {
+                    "title": base_diag.get("title"),
+                    "insights": base_diag.get("insights"),
+                },
+            }
 
         req_body = json.dumps(
             {
@@ -1175,22 +1698,38 @@ class CoachEngine:
                     return None, "invalid_provider_response"
 
                 sections = []
-                mapping = [
-                    ("1. What Was Observed", "Observed", parsed.get("observed")),
-                    ("2. Why It Matters", "Interpretation", parsed.get("why_it_matters")),
-                    ("3. What to Practise", "Guidance", parsed.get("practise")),
-                    ("4. Next-Session Focus", "Guidance", parsed.get("next_session")),
-                    ("5. Measurable Result to Compare", "Target", parsed.get("compare_target")),
-                ]
-                for heading, tag, items in mapping:
-                    if isinstance(items, list) and any(str(x).strip() for x in items):
-                        sections.append(
-                            {
-                                "heading": heading,
-                                "tag": tag,
-                                "items": [str(x).strip() for x in items if str(x).strip()],
-                            }
-                        )
+                if is_general_intent:
+                    raw_secs = parsed.get("sections")
+                    if isinstance(raw_secs, list):
+                        for sec in raw_secs[:3]:
+                            if not isinstance(sec, dict):
+                                continue
+                            items = sec.get("items")
+                            if isinstance(items, list) and any(str(x).strip() for x in items):
+                                sections.append(
+                                    {
+                                        "heading": str(sec.get("heading") or "Key Guidance"),
+                                        "tag": str(sec.get("tag") or "Guidance"),
+                                        "items": [str(x).strip() for x in items if str(x).strip()][:5],
+                                    }
+                                )
+                else:
+                    mapping = [
+                        ("1. What Was Observed", "Observed", parsed.get("observed")),
+                        ("2. Why It Matters", "Interpretation", parsed.get("why_it_matters")),
+                        ("3. What to Practise", "Guidance", parsed.get("practise")),
+                        ("4. Next-Session Focus", "Guidance", parsed.get("next_session")),
+                        ("5. Measurable Result to Compare", "Target", parsed.get("compare_target")),
+                    ]
+                    for heading, tag, items in mapping:
+                        if isinstance(items, list) and any(str(x).strip() for x in items):
+                            sections.append(
+                                {
+                                    "heading": heading,
+                                    "tag": tag,
+                                    "items": [str(x).strip() for x in items if str(x).strip()],
+                                }
+                            )
 
                 follow_ups = parsed.get("follow_ups")
                 if not isinstance(follow_ups, list) or not follow_ups:
@@ -1201,6 +1740,8 @@ class CoachEngine:
                         **base_diag,
                         "title": str(parsed.get("title") or base_diag["title"]),
                         "answer": str(parsed["answer"]),
+                        "response_style": "conversational" if is_general_intent else "diagnostic",
+                        "insights": [] if is_general_intent else base_diag.get("insights", []),
                         "sections": sections or base_diag["sections"],
                         "follow_ups": [str(q) for q in follow_ups[:3]],
                         "provider": "google_gemini",
@@ -1215,7 +1756,8 @@ class CoachEngine:
                     last_err_reason = f"http_error_{err.code}"
                     continue
                 if err.code == 429:
-                    return None, "rate_limited"
+                    last_err_reason = "rate_limited"
+                    continue
                 if err.code in (400, 401, 403):
                     return None, f"auth_or_config_error_{err.code}"
                 return None, f"http_error_{err.code}"
@@ -1226,6 +1768,256 @@ class CoachEngine:
                 return None, "provider_unavailable"
 
         return None, last_err_reason
+
+    @staticmethod
+    def _format_deterministic_markdown(diag: dict) -> str:
+        lines = []
+        title = str(diag.get("title") or "").strip()
+        answer = str(diag.get("answer") or "").strip()
+        if title:
+            lines.append(f"## {title}")
+        if answer:
+            lines.append(answer)
+        for sec in diag.get("sections") or []:
+            heading = str(sec.get("heading") or "").strip()
+            items = [str(x).strip() for x in (sec.get("items") or []) if str(x).strip()]
+            if not items:
+                continue
+            if heading:
+                lines.append(f"### {heading}")
+            for it in items:
+                lines.append(f"- {it}")
+        return "\n\n".join(lines).strip()
+
+    def _build_markdown_prompt_and_payload(
+        self, message: str, history: list, base_diag: dict, bundle: dict
+    ) -> tuple[str, dict]:
+        intent = base_diag.get("intent", "general_fitness")
+        is_general_intent = intent in (
+            "general_fitness",
+            "nutrition",
+            "recovery_wellness",
+            "general_conversation",
+        )
+        if is_general_intent:
+            system_prompt = (
+                "You are AXION INTELLIGENCE, a professional, conversational AI fitness and nutrition assistant.\n"
+                "Format your response in clean, well-structured Markdown (use ## headings, ### subheadings, bullet/numbered lists, **bold** key points, and Markdown tables when helpful).\n"
+                "RULES:\n"
+                "1. Answer the user's actual question directly and naturally with practical examples.\n"
+                "2. Do NOT bring up squats, rep counts, or Pose AI diagnostics unless the user asked.\n"
+                "3. Ground fitness and nutrition guidance in recognised public-health consensus (WHO, NHS, ACSM) when relevant, without inventing fake citations or URLs.\n"
+                "4. Distinguish established recommendations from individual variation; avoid extreme diets, unsupported supplements, medical diagnoses, or guaranteed injury-prevention claims.\n"
+                "5. Output ONLY Markdown prose (no JSON wrapper)."
+            )
+            filtered_hist = [
+                m for m in (history[-6:] if history else [])
+                if m.get("intent") in (None, "general_fitness", "nutrition", "recovery_wellness", "general_conversation")
+            ]
+            payload = {
+                "user_question": message,
+                "intent": intent,
+                "recent_history": filtered_hist,
+                "athlete_goal": bundle["athlete_goal"],
+            }
+            return system_prompt, payload
+
+        system_prompt = (
+            "You are AXION INTELLIGENCE, a personalised AI fitness coach grounded in real Pose AI telemetry and persistent training history.\n"
+            "Format your response in clean, readable Markdown (use ## headings, ### subheadings, bullet lists, **bold** highlights, and Markdown tables when comparing metrics).\n"
+            "RULES:\n"
+            "1. Use ONLY verified numbers, timestamps, measurements, and sessions from DATA. Never invent reps, scores, timestamps, calories, or improvement percentages.\n"
+            "2. Clearly distinguish directly observed Pose AI / history data from general training guidance.\n"
+            "3. For progress comparisons, rely strictly on progress_comparison (same exercise, same source_type, same engine). If insufficient_data, state that honestly.\n"
+            "4. Never diagnose injuries or guarantee injury prevention.\n"
+            "5. Output ONLY Markdown prose (no JSON wrapper)."
+        )
+        payload = {
+            "user_question": message,
+            "intent": intent,
+            "recent_history": history[-6:] if history else [],
+            "athlete_goal": bundle["athlete_goal"],
+            "last_video_analysis": bundle["last_video"],
+            "last_video_source": bundle["video_source"],
+            "last_realtime_stats": bundle["last_rt"],
+            "saved_history_sessions": bundle["saved_sessions"][:10],
+            "recurring_errors": bundle["recurring_errors"],
+            "progress_comparison": bundle["progress_comparison"],
+            "workout_stats": {
+                "today": bundle["stats"].get("today"),
+                "week": bundle["stats"].get("week"),
+                "goals": bundle["stats"].get("goals"),
+                "recent_sessions": bundle["stats"].get("recent_sessions", [])[:6],
+            },
+            "guided_workout_history": bundle["guided_history"][:5],
+        }
+        return system_prompt, payload
+
+    def stream_response(
+        self,
+        message: str,
+        history: list = None,
+        client_context: dict = None,
+    ):
+        """Yield SSE-ready event dicts: {'type': 'delta', 'text': ...} and {'type': 'done', 'meta': ...}."""
+        clean_msg = (message or "").strip() or "What should I improve?"
+        hist = history or []
+        bundle = self._build_grounding_bundle(client_context or {})
+        base_diag = self._deterministic_response(clean_msg, "Unified", hist, bundle)
+        intent = base_diag.get("intent", "general_fitness")
+        is_general = intent in (
+            "general_fitness",
+            "nutrition",
+            "recovery_wellness",
+            "general_conversation",
+        )
+
+        gemini_key = _load_backend_env_var("GEMINI_API_KEY", "")
+        if not gemini_key:
+            md_text = self._format_deterministic_markdown(base_diag)
+            yield {"type": "delta", "text": md_text}
+            yield {
+                "type": "done",
+                "meta": {
+                    "title": base_diag.get("title"),
+                    "intent": intent,
+                    "provider": "deterministic_fallback",
+                    "model": "axion_diagnostic_v2",
+                    "fallback_used": True,
+                    "fallback_reason": "missing_api_key",
+                    "actions": [] if is_general else base_diag.get("actions", []),
+                    "follow_ups": base_diag.get("follow_ups", []),
+                    "data_sources": base_diag.get("data_sources", []),
+                },
+            }
+            return
+
+        configured_model = _load_backend_env_var("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+        candidate_models = []
+        for candidate in (configured_model, *GEMINI_FALLBACK_MODELS):
+            clean_m = str(candidate or "").strip()
+            if clean_m and clean_m not in candidate_models:
+                candidate_models.append(clean_m)
+
+        system_prompt, payload = self._build_markdown_prompt_and_payload(
+            clean_msg, hist, base_diag, bundle
+        )
+        req_body = json.dumps(
+            {
+                "contents": [
+                    {
+                        "role": "user",
+                        "parts": [{"text": f"{system_prompt}\n\nDATA:\n{json.dumps(payload)}"}],
+                    }
+                ],
+                "generationConfig": {"temperature": 0.3},
+            }
+        ).encode("utf-8")
+
+        last_err_reason = "provider_unavailable"
+        for gemini_model in candidate_models:
+            url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{gemini_model}:streamGenerateContent?alt=sse&key={gemini_key}"
+            )
+            req = urllib.request.Request(
+                url,
+                data=req_body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            emitted_any = False
+            try:
+                with urllib.request.urlopen(req, timeout=18) as resp:
+                    for raw_line in resp:
+                        line = raw_line.decode("utf-8", errors="ignore").strip()
+                        if not line.startswith("data:"):
+                            continue
+                        data_str = line[5:].strip()
+                        if not data_str or data_str == "[DONE]":
+                            continue
+                        try:
+                            chunk_obj = json.loads(data_str)
+                            parts = (
+                                chunk_obj.get("candidates", [{}])[0]
+                                .get("content", {})
+                                .get("parts", [])
+                            )
+                            for part in parts:
+                                txt = part.get("text")
+                                if txt:
+                                    emitted_any = True
+                                    yield {"type": "delta", "text": txt}
+                        except (json.JSONDecodeError, KeyError, IndexError, TypeError):
+                            continue
+                if emitted_any:
+                    yield {
+                        "type": "done",
+                        "meta": {
+                            "title": base_diag.get("title"),
+                            "intent": intent,
+                            "provider": "google_gemini",
+                            "model": gemini_model,
+                            "fallback_used": False,
+                            "fallback_reason": None,
+                            "actions": [] if is_general else base_diag.get("actions", []),
+                            "follow_ups": base_diag.get("follow_ups", []),
+                            "data_sources": base_diag.get("data_sources", []),
+                        },
+                    }
+                    return
+                last_err_reason = "empty_stream_response"
+            except urllib.error.HTTPError as err:
+                if emitted_any:
+                    yield {
+                        "type": "done",
+                        "meta": {
+                            "title": base_diag.get("title"),
+                            "intent": intent,
+                            "provider": "google_gemini",
+                            "model": gemini_model,
+                            "fallback_used": False,
+                            "fallback_reason": None,
+                            "actions": [] if is_general else base_diag.get("actions", []),
+                            "follow_ups": base_diag.get("follow_ups", []),
+                            "data_sources": base_diag.get("data_sources", []),
+                        },
+                    }
+                    return
+                if err.code in (404, 500, 502, 503, 504):
+                    last_err_reason = f"http_error_{err.code}"
+                    continue
+                if err.code == 429:
+                    last_err_reason = "rate_limited"
+                    continue
+                if err.code in (400, 401, 403):
+                    last_err_reason = f"auth_or_config_error_{err.code}"
+                    break
+                last_err_reason = f"http_error_{err.code}"
+                break
+            except TimeoutError:
+                last_err_reason = "timeout"
+                continue
+            except (urllib.error.URLError, OSError, ValueError):
+                last_err_reason = "provider_unavailable"
+                break
+
+        md_text = self._format_deterministic_markdown(base_diag)
+        yield {"type": "delta", "text": md_text}
+        yield {
+            "type": "done",
+            "meta": {
+                "title": base_diag.get("title"),
+                "intent": intent,
+                "provider": "deterministic_fallback",
+                "model": "axion_diagnostic_v2",
+                "fallback_used": True,
+                "fallback_reason": last_err_reason,
+                "actions": [] if is_general else base_diag.get("actions", []),
+                "follow_ups": base_diag.get("follow_ups", []),
+                "data_sources": base_diag.get("data_sources", []),
+            },
+        }
 
     def generate_response(
         self,
@@ -1244,10 +2036,12 @@ class CoachEngine:
             clean_msg, mode, history or [], base_diag, bundle
         )
         if gemini_resp is not None:
+            gemini_resp["markdown"] = self._format_deterministic_markdown(gemini_resp)
             return gemini_resp
 
         base_diag["fallback_used"] = True
         base_diag["fallback_reason"] = reason
         base_diag["provider"] = "deterministic_fallback"
         base_diag["model"] = "axion_diagnostic_v2"
+        base_diag["markdown"] = self._format_deterministic_markdown(base_diag)
         return base_diag

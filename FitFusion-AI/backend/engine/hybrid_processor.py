@@ -21,6 +21,7 @@ from .detectors.utils import (
     get_static_file_url,
 )
 from .rtmpose_engine import (
+    SKELETON_CONNECTIONS,
     AngleExerciseCounter,
     RTMPoseEngine,
     load_exercises_config,
@@ -28,6 +29,12 @@ from .rtmpose_engine import (
 )
 
 mp_pose = mp.solutions.pose
+MP_BODY_EDGES = [
+    [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
+    [11, 23], [12, 24], [23, 24],
+    [23, 25], [25, 27], [27, 29], [27, 31],
+    [24, 26], [26, 28], [28, 30], [28, 32],
+]
 
 FORM_DETECTOR_CLASSES = {
     "squat": SquatDetection,
@@ -352,6 +359,7 @@ class HybridProcessor:
                 "errors": list(reversed(recent_errors)),
                 "total_errors": len(det.results),
                 "rep_records": rep_records[-20:],
+                "skeleton": sess.get("last_skeleton"),
                 "diagnostics": {
                     "engine": "mediapipe_hybrid",
                     "tracking_state": HybridProcessor._tracking_state(bool(pose_detected and getattr(det, "pose_valid", True)), pose_inc, last_conf),
@@ -403,6 +411,7 @@ class HybridProcessor:
             "errors": list(reversed(recent_errors)),
             "total_errors": len(cnt.results),
             "rep_records": rep_records[-20:],
+            "skeleton": sess.get("last_skeleton"),
             "diagnostics": {
                 "engine": "rtmpose_onnx",
                 "tracking_state": HybridProcessor._tracking_state(pose_ok_final, pose_inc, last_conf),
@@ -414,7 +423,7 @@ class HybridProcessor:
             },
         }
 
-    def _run_frame(self, sess: dict, exercise_type: str, bgr_frame: np.ndarray):
+    def _run_frame(self, sess: dict, exercise_type: str, bgr_frame: np.ndarray, draw_frame: bool = True):
         with sess["lock"]:
             t_start = time.perf_counter()
             elapsed = time.time() - sess["start_time"]
@@ -423,10 +432,17 @@ class HybridProcessor:
                 rgb.flags.writeable = False
                 results = sess["pose"].process(rgb)
                 rgb.flags.writeable = True
-                annotated = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+                annotated = bgr_frame if not draw_frame else cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
                 pose_ok = bool(results.pose_landmarks)
                 det = sess["detector"]
                 if pose_ok:
+                    sess["last_skeleton"] = {
+                        "points": [
+                            [round(lm.x, 4), round(lm.y, 4), round(lm.visibility, 3)]
+                            for lm in results.pose_landmarks.landmark
+                        ],
+                        "edges": MP_BODY_EDGES,
+                    }
                     det.detect(
                         mp_results=results,
                         image=annotated,
@@ -435,6 +451,7 @@ class HybridProcessor:
                     )
                     pose_valid = bool(getattr(det, "pose_valid", True))
                 else:
+                    sess["last_skeleton"] = None
                     det.pose_valid = False
                     det.pose_incomplete = True
                     det.missing_parts = ["full body"]
@@ -443,16 +460,17 @@ class HybridProcessor:
                     if hasattr(det, "break_continuity"):
                         det.break_continuity()
                     pose_valid = False
-                    cv2.putText(
-                        annotated,
-                        "Step back so your full body is visible",
-                        (15, 35),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.7,
-                        (0, 215, 255),
-                        2,
-                        cv2.LINE_AA,
-                    )
+                    if draw_frame:
+                        cv2.putText(
+                            annotated,
+                            "Step back so your full body is visible",
+                            (15, 35),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.7,
+                            (0, 215, 255),
+                            2,
+                            cv2.LINE_AA,
+                        )
                 sess["last_latency_ms"] = (time.perf_counter() - t_start) * 1000.0
                 return annotated, self._extract_stats(sess, exercise_type, pose_valid)
 
@@ -460,20 +478,35 @@ class HybridProcessor:
             annotated, pose_ok, _ = rtmpose.infer_and_draw(
                 bgr_frame, sess["counter"], sess["config"], elapsed
             )
+            if pose_ok:
+                sess["last_skeleton"] = {
+                    "points": list(getattr(sess["counter"], "last_norm_kps", [])),
+                    "edges": [list(edge) for edge in SKELETON_CONNECTIONS],
+                }
+            else:
+                sess["last_skeleton"] = None
             sess["last_latency_ms"] = (time.perf_counter() - t_start) * 1000.0
             return annotated, self._extract_stats(sess, exercise_type, pose_ok)
 
-    def process_realtime_frame(self, frame_bytes: bytes, exercise_type: str, session_id: str, engine_mode: str = "auto") -> dict:
+    def process_realtime_frame(
+        self,
+        frame_bytes: bytes,
+        exercise_type: str,
+        session_id: str,
+        engine_mode: str = "auto",
+        include_frame: bool = True,
+    ) -> dict:
         arr = np.frombuffer(frame_bytes, dtype=np.uint8)
         image = cv2.imdecode(arr, cv2.IMREAD_COLOR)
         if image is None:
             raise ValueError("Invalid image frame")
         sess = self._get_or_create_session(session_id, exercise_type, engine_mode)
-        annotated, stats = self._run_frame(sess, exercise_type, image)
-        ok, encoded = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 80])
-        if not ok:
-            raise RuntimeError("Failed to encode frame")
-        stats["frame"] = "data:image/jpeg;base64," + base64.b64encode(encoded.tobytes()).decode("ascii")
+        annotated, stats = self._run_frame(sess, exercise_type, image, draw_frame=include_frame)
+        if include_frame:
+            ok, encoded = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            if not ok:
+                raise RuntimeError("Failed to encode frame")
+            stats["frame"] = "data:image/jpeg;base64," + base64.b64encode(encoded.tobytes()).decode("ascii")
         return stats
 
     def reset_session(self, session_id: str, exercise_type: str, engine_mode: str = "auto") -> dict:

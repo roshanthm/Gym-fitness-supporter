@@ -1,26 +1,47 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import StatusBar from '../../components/common/StatusBar';
 import { useAxion } from '../../context/AxionContext';
-import {
-  BASE_SUGGESTED_QUESTIONS,
-  COACH_MODES,
-  MODE_DESCRIPTIONS,
-} from '../../data/coachData';
+import { BASE_SUGGESTED_QUESTIONS } from '../../data/coachData';
 import { WORKOUT_PLANS } from '../../data/workoutsData';
 import { poseApi } from '../../services/api';
+import MarkdownRenderer from './MarkdownRenderer';
+import TrainingHistoryPanel from './TrainingHistoryPanel';
 
-const COACH_HISTORY_KEY = 'axion_coach_messages_v1';
+const THREADS_STORAGE_KEY = 'axion_coach_threads_v2';
+const ACTIVE_THREAD_KEY = 'axion_coach_active_thread_v2';
 
-function loadInitialMessages() {
-  if (typeof window === 'undefined') return [];
+function createEmptyThread() {
+  return {
+    id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    title: 'New conversation',
+    updatedAt: new Date().toISOString(),
+    messages: [],
+  };
+}
+
+function loadThreads() {
+  if (typeof window === 'undefined') return [createEmptyThread()];
   try {
-    const raw = window.localStorage.getItem(COACH_HISTORY_KEY);
-    if (!raw) return [];
+    const raw = window.localStorage.getItem(THREADS_STORAGE_KEY);
+    if (!raw) return [createEmptyThread()];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(-30) : [];
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.slice(0, 25);
+    }
   } catch {
-    return [];
+    // Ignore storage errors
   }
+  return [createEmptyThread()];
+}
+
+function loadActiveThreadId(threads) {
+  if (typeof window === 'undefined') return threads[0]?.id;
+  try {
+    const saved = window.localStorage.getItem(ACTIVE_THREAD_KEY);
+    if (saved && threads.some((t) => t.id === saved)) return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return threads[0]?.id;
 }
 
 export default function AiCoachScreen() {
@@ -35,6 +56,7 @@ export default function AiCoachScreen() {
     videoResult,
     videoSource,
     latestRealtimeSnapshot,
+    trainingHistoryVersion,
     guidedWorkoutHistory,
     workoutSession,
     userGoalSubtitle,
@@ -44,36 +66,79 @@ export default function AiCoachScreen() {
     startGuidedWorkout,
   } = useAxion();
 
-  const [coachMode, setCoachMode] = useState('Power');
+  const [threads, setThreads] = useState(loadThreads);
+  const [activeThreadId, setActiveThreadId] = useState(() => loadActiveThreadId(loadThreads()));
   const [query, setQuery] = useState('');
-  const [messages, setMessages] = useState(loadInitialMessages);
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [waitingFirstToken, setWaitingFirstToken] = useState(false);
+  const [errorState, setErrorState] = useState(null); // { message, failedPrompt }
   const [isListening, setIsListening] = useState(false);
-  const [showQuickMenu, setShowQuickMenu] = useState(false);
   const [coachStatus, setCoachStatus] = useState(null);
   const [proactiveBrief, setProactiveBrief] = useState(null);
+  const [mainView, setMainView] = useState('chat'); // 'chat' | 'training_history'
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileDrawerTab, setMobileDrawerTab] = useState('chats'); // 'chats' | 'training'
+  const [copiedId, setCopiedId] = useState(null);
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
+  const [isNarrowViewport, setIsNarrowViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
 
   const chatEndRef = useRef(null);
+  const textareaRef = useRef(null);
+  const abortRef = useRef(null);
   const recognitionRef = useRef(null);
 
-  const isDesktop = viewMode === 'desktop';
+  const isDesktop = viewMode === 'desktop' && !isNarrowViewport;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onResize = () => setIsNarrowViewport(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const activeThread = useMemo(
+    () => threads.find((t) => t.id === activeThreadId) || threads[0] || createEmptyThread(),
+    [threads, activeThreadId]
+  );
+  const messages = activeThread?.messages || [];
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(COACH_HISTORY_KEY, JSON.stringify(messages.slice(-30)));
+      window.localStorage.setItem(THREADS_STORAGE_KEY, JSON.stringify(threads.slice(0, 25)));
+      if (activeThreadId) {
+        window.localStorage.setItem(ACTIVE_THREAD_KEY, activeThreadId);
+      }
     } catch {
       // Ignore storage errors
     }
-  }, [messages]);
+  }, [threads, activeThreadId]);
+
+  // Keyboard-aware bottom offset on mobile devices using visualViewport
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return undefined;
+    const vv = window.visualViewport;
+    const handleResize = () => {
+      const diff = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      setKeyboardOffset(diff > 80 ? diff : 0);
+    };
+    vv.addEventListener('resize', handleResize);
+    vv.addEventListener('scroll', handleResize);
+    return () => {
+      vv.removeEventListener('resize', handleResize);
+      vv.removeEventListener('scroll', handleResize);
+    };
+  }, []);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages, isLoading]);
+    chatEndRef.current?.scrollIntoView({ behavior: isStreaming ? 'auto' : 'smooth', block: 'end' });
+  }, [messages.length, isStreaming, waitingFirstToken]);
 
   useEffect(() => {
     return () => {
       try {
+        abortRef.current?.abort?.();
         recognitionRef.current?.stop?.();
       } catch {
         // Ignore cleanup errors
@@ -92,12 +157,20 @@ export default function AiCoachScreen() {
     if (!backendConnected) return;
     poseApi
       .getProactiveBrief({
-        mode: coachMode,
+        mode: 'Unified',
         clientContext: buildClientContext(),
       })
       .then((brief) => setProactiveBrief(brief))
       .catch(() => {});
-  }, [backendConnected, videoResult, latestRealtimeSnapshot, coachMode]);
+  }, [backendConnected, videoResult, latestRealtimeSnapshot, trainingHistoryVersion]);
+
+  // Auto-resize multiline composer
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  }, [query]);
 
   const contextualSuggestions = useMemo(() => {
     const list = [];
@@ -105,7 +178,7 @@ export default function AiCoachScreen() {
       const exLabel = String(videoResult.type || 'exercise')
         .replace(/_/g, ' ')
         .replace(/\b\w/g, (c) => c.toUpperCase());
-      list.push(`Explain the mistakes in my last ${exLabel} video analysis`);
+      list.push(`Explain my last ${exLabel} analysis`);
     }
     BASE_SUGGESTED_QUESTIONS.forEach((q) => {
       if (!list.includes(q)) list.push(q);
@@ -164,78 +237,202 @@ export default function AiCoachScreen() {
     };
   }
 
-  function handleSelectMode(mode) {
-    setCoachMode(mode);
-    showToast(`Axion Intelligence • ${mode} mode`);
+  function updateThreadMessages(threadId, updater) {
+    setThreads((prev) =>
+      prev.map((t) => {
+        if (t.id !== threadId) return t;
+        const nextMessages = updater(t.messages || []);
+        const firstUser = nextMessages.find((m) => m.role === 'user');
+        const nextTitle = firstUser
+          ? firstUser.content.slice(0, 42) + (firstUser.content.length > 42 ? '…' : '')
+          : 'New conversation';
+        return {
+          ...t,
+          title: nextTitle,
+          updatedAt: new Date().toISOString(),
+          messages: nextMessages.slice(-40),
+        };
+      })
+    );
+  }
+
+  function handleNewChat() {
+    if (isStreaming) abortRef.current?.abort?.();
+    const emptyExisting = threads.find((t) => (t.messages || []).length === 0);
+    if (emptyExisting) {
+      setActiveThreadId(emptyExisting.id);
+    } else {
+      const fresh = createEmptyThread();
+      setThreads((prev) => [fresh, ...prev].slice(0, 25));
+      setActiveThreadId(fresh.id);
+    }
+    setMainView('chat');
+    setMobileDrawerOpen(false);
+    setErrorState(null);
+  }
+
+  function handleClearCurrentChat() {
+    if (isStreaming) abortRef.current?.abort?.();
+    updateThreadMessages(activeThread.id, () => []);
+    setErrorState(null);
+    showToast('Conversation cleared (training history preserved)');
+  }
+
+  function handleSelectThread(threadId) {
+    if (isStreaming) abortRef.current?.abort?.();
+    setActiveThreadId(threadId);
+    setMainView('chat');
+    setMobileDrawerOpen(false);
+    setErrorState(null);
+  }
+
+  function handleDeleteThread(threadId, e) {
+    e?.stopPropagation?.();
+    setThreads((prev) => {
+      const filtered = prev.filter((t) => t.id !== threadId);
+      if (filtered.length === 0) {
+        const fresh = createEmptyThread();
+        setActiveThreadId(fresh.id);
+        return [fresh];
+      }
+      if (threadId === activeThreadId) {
+        setActiveThreadId(filtered[0].id);
+      }
+      return filtered;
+    });
+  }
+
+  function handleStopStreaming() {
+    abortRef.current?.abort?.();
+    setIsStreaming(false);
+    setWaitingFirstToken(false);
   }
 
   async function submitPrompt(overrideText) {
     const text = (typeof overrideText === 'string' ? overrideText : query).trim();
-    if (!text || isLoading) return;
+    if (!text || isStreaming) return;
 
+    setMainView('chat');
+    setMobileDrawerOpen(false);
+    setErrorState(null);
+
+    const targetThreadId = activeThread.id;
     const userMsg = {
       id: `u_${Date.now()}`,
       role: 'user',
       content: text,
-      mode: coachMode,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    const nextHistory = [...messages, userMsg].slice(-20);
-    setMessages(nextHistory);
+    const assistantMsgId = `a_${Date.now() + 1}`;
+    const placeholderMsg = {
+      id: assistantMsgId,
+      role: 'assistant',
+      content: '',
+      provider: coachStatus?.gemini_configured ? 'google_gemini' : 'deterministic_fallback',
+      model: coachStatus?.model || 'axion_diagnostic_v2',
+      fallback_used: false,
+      fallback_reason: null,
+      actions: [],
+      follow_ups: [],
+      data_sources: [],
+      streaming: true,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+
+    const historyPayload = [...messages, userMsg].slice(-8).map((m) => ({
+      role: m.role,
+      content: m.content,
+      intent: m.intent || null,
+    }));
+
+    updateThreadMessages(targetThreadId, (prev) => [...prev, userMsg, placeholderMsg]);
     if (typeof overrideText !== 'string') {
       setQuery('');
     }
-    setShowQuickMenu(false);
-    setErrorMsg('');
-    setIsLoading(true);
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setIsStreaming(true);
+    setWaitingFirstToken(true);
+
+    let accumulated = '';
     try {
-      const historyPayload = nextHistory.slice(-8).map((m) => ({
-        role: m.role,
-        content: m.role === 'assistant' ? `${m.title || ''}: ${m.content}` : m.content,
-        intent: m.intent || null,
-      }));
-
-      const data = await poseApi.askCoach({
+      await poseApi.streamCoachChat({
         message: text,
-        mode: coachMode,
         history: historyPayload,
         clientContext: buildClientContext(),
+        signal: controller.signal,
+        onDelta: (delta) => {
+          setWaitingFirstToken(false);
+          accumulated += delta;
+          updateThreadMessages(targetThreadId, (prev) =>
+            prev.map((m) => (m.id === assistantMsgId ? { ...m, content: accumulated } : m))
+          );
+        },
+        onDone: (meta) => {
+          const finalContent =
+            accumulated.trim() ||
+            'Unable to generate a response for that request. Please tap Retry or ask again.';
+          updateThreadMessages(targetThreadId, (prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId
+                ? {
+                    ...m,
+                    content: finalContent,
+                    intent: meta?.intent || null,
+                    provider: meta?.provider || 'deterministic_fallback',
+                    model: meta?.model || 'axion_diagnostic_v2',
+                    fallback_used: Boolean(meta?.fallback_used),
+                    fallback_reason: meta?.fallback_reason || null,
+                    actions: Array.isArray(meta?.actions) ? meta.actions : [],
+                    follow_ups: Array.isArray(meta?.follow_ups) ? meta.follow_ups : [],
+                    data_sources: Array.isArray(meta?.data_sources) ? meta.data_sources : [],
+                    streaming: false,
+                  }
+                : m
+            )
+          );
+        },
       });
-
-      const assistantMsg = {
-        id: `a_${Date.now()}`,
-        role: 'assistant',
-        title: data.title || 'Axion Intelligence',
-        content: data.answer || '',
-        mode: data.mode || coachMode,
-        intent: data.intent || null,
-        insights: Array.isArray(data.insights) ? data.insights : [],
-        sections: Array.isArray(data.sections) ? data.sections : [],
-        actions: Array.isArray(data.actions) ? data.actions : [],
-        follow_ups: Array.isArray(data.follow_ups) ? data.follow_ups : [],
-        data_sources: Array.isArray(data.data_sources) ? data.data_sources : [],
-        provider: data.provider || 'deterministic_fallback',
-        model: data.model || data.engine || 'axion_diagnostic_v2',
-        fallback_used: Boolean(data.fallback_used),
-        fallback_reason: data.fallback_reason || null,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-
-      setMessages((prev) => [...prev, assistantMsg].slice(-30));
     } catch (err) {
-      setErrorMsg(
-        err?.message || 'Unable to reach Axion Intelligence backend. Ensure FastAPI is running.'
-      );
+      if (err?.name === 'AbortError') {
+        updateThreadMessages(targetThreadId, (prev) =>
+          prev
+            .map((m) =>
+              m.id === assistantMsgId
+                ? {
+                    ...m,
+                    content: accumulated || '_Generation stopped._',
+                    streaming: false,
+                  }
+                : m
+            )
+            .filter((m) => !(m.id === assistantMsgId && !m.content))
+        );
+      } else {
+        updateThreadMessages(targetThreadId, (prev) =>
+          prev.filter((m) => m.id !== assistantMsgId)
+        );
+        setErrorState({
+          message:
+            err?.message ||
+            'Unable to reach Axion Intelligence backend. Ensure FastAPI is running.',
+          failedPrompt: text,
+        });
+      }
     } finally {
-      setIsLoading(false);
+      setIsStreaming(false);
+      setWaitingFirstToken(false);
+      abortRef.current = null;
     }
   }
 
-  function handleFormSubmit(e) {
-    e.preventDefault();
-    submitPrompt();
+  function handleKeyDown(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      submitPrompt();
+    }
   }
 
   function handleExecuteAction(action) {
@@ -254,71 +451,70 @@ export default function AiCoachScreen() {
     }
   }
 
+  function handleCopyMessage(msg) {
+    if (!msg?.content || !navigator?.clipboard) return;
+    navigator.clipboard
+      .writeText(msg.content)
+      .then(() => {
+        setCopiedId(msg.id);
+        setTimeout(() => setCopiedId(null), 1600);
+      })
+      .catch(() => {});
+  }
+
   function handleVoiceInput() {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
       showToast('Voice dictation unavailable in this browser — inserted sample question');
-      setQuery(contextualSuggestions[0]);
-      document.getElementById('axion-input')?.focus();
+      setQuery('Which foods are healthy?');
       return;
     }
-
     if (isListening) {
       recognitionRef.current?.stop?.();
       setIsListening(false);
       return;
     }
-
     try {
       const rec = new SpeechRec();
       rec.lang = 'en-US';
       rec.interimResults = false;
       rec.maxAlternatives = 1;
-      recognitionRef.current = rec;
-      setIsListening(true);
-
       rec.onresult = (event) => {
         const transcript = event.results?.[0]?.[0]?.transcript;
-        setIsListening(false);
-        if (transcript) {
-          submitPrompt(transcript);
-        }
+        if (transcript) setQuery((prev) => (prev ? `${prev} ${transcript}` : transcript));
       };
-      rec.onerror = () => {
-        setIsListening(false);
-        showToast('Microphone unavailable or permission denied');
-      };
-      rec.onend = () => {
-        setIsListening(false);
-      };
+      rec.onerror = () => setIsListening(false);
+      rec.onend = () => setIsListening(false);
+      recognitionRef.current = rec;
+      setIsListening(true);
       rec.start();
     } catch {
       setIsListening(false);
-      showToast('Unable to start voice recognition');
     }
   }
 
-  function handleClearHistory() {
-    setMessages([]);
-    setErrorMsg('');
-    try {
-      window.localStorage.removeItem(COACH_HISTORY_KEY);
-    } catch {
-      // Ignore
-    }
-    showToast('Conversation cleared');
-  }
+  const latestAssistantMsg = [...messages].reverse().find((m) => m.role === 'assistant');
+  const activeProviderIsGemini =
+    coachStatus?.gemini_configured &&
+    !(latestAssistantMsg && !latestAssistantMsg.streaming && latestAssistantMsg.fallback_used);
+  const headerModelLabel =
+    latestAssistantMsg &&
+    !latestAssistantMsg.streaming &&
+    latestAssistantMsg.provider === 'google_gemini' &&
+    latestAssistantMsg.model
+      ? latestAssistantMsg.model
+      : coachStatus?.model;
 
   const weekDays = Number(backendStats?.week?.days_worked_out ?? 0);
   const weeklyGoal = Number(backendStats?.goals?.weekly?.total_workouts ?? 5);
   const weekReps = Number(backendStats?.week?.total_reps ?? 0);
 
-  const renderMessageBubble = (msg, idx) => {
+  const renderMessage = (msg, idx) => {
     if (msg.role === 'user') {
       return (
         <div key={msg.id} className="flex justify-end">
-          <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#FF6A1A] text-white px-3.5 py-2 text-[11.5px] font-medium shadow">
-            <p>{msg.content}</p>
+          <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-br-sm bg-[#FF6A1A] text-white px-4 py-2.5 text-[13.5px] leading-relaxed font-medium shadow-md break-words whitespace-pre-wrap select-text">
+            {msg.content}
           </div>
         </div>
       );
@@ -329,103 +525,68 @@ export default function AiCoachScreen() {
       <div
         key={msg.id}
         id={isLatest ? 'axion-reply-box' : undefined}
-        className="rounded-2xl rounded-bl-sm bg-[#0B1622]/88 border border-white/14 p-3.5 space-y-2.5 text-white shadow-lg"
+        className="w-full rounded-2xl bg-[#0c1a28]/90 border border-white/10 px-4 py-3.5 space-y-3 text-white shadow-sm select-text"
       >
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-[#FF6A1A]">
-                Axion Intelligence · {msg.mode}
-              </span>
+        {/* Subtle AI Message Header */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-5 h-5 rounded-full bg-[#FF6A1A]/20 border border-[#FF6A1A]/50 flex items-center justify-center text-[9px] font-extrabold text-[#FF6A1A] flex-shrink-0">
+              AI
+            </span>
+            <span className="text-[11px] font-bold text-white/85 truncate">
+              Axion Intelligence
+            </span>
+            {!msg.streaming && (
               <span
-                className={`px-1.5 py-0.5 rounded text-[8.5px] font-bold ${
-                  msg.provider === 'google_gemini'
+                title={msg.model || ''}
+                className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+                  msg.provider === 'google_gemini' && !msg.fallback_used
                     ? 'bg-sky-500/15 text-sky-200'
                     : 'bg-white/10 text-white/60'
                 }`}
               >
-                {msg.provider === 'google_gemini'
-                  ? `Gemini (${msg.model})`
-                  : 'Diagnostic Engine'}
+                {msg.provider === 'google_gemini' && !msg.fallback_used
+                  ? `Gemini · ${msg.model}`
+                  : 'Using backup response'}
               </span>
-            </div>
-            {msg.title && (
-              <h4 className="text-[13.5px] font-extrabold text-white mt-0.5 leading-snug">
-                {msg.title}
-              </h4>
             )}
           </div>
-          <span className="text-[9px] text-white/45 tabular-nums flex-shrink-0">
-            {msg.timestamp}
-          </span>
+
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {!msg.streaming && msg.content && (
+              <button
+                type="button"
+                onClick={() => handleCopyMessage(msg)}
+                className="text-[10px] font-semibold text-white/45 hover:text-white transition"
+              >
+                {copiedId === msg.id ? 'Copied' : 'Copy'}
+              </button>
+            )}
+            <span className="text-[9.5px] text-white/40 tabular-nums">{msg.timestamp}</span>
+          </div>
         </div>
 
-        <p className="text-[11.5px] text-white/85 leading-relaxed">{msg.content}</p>
-
-        {Array.isArray(msg.insights) && msg.insights.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {msg.insights.map((ins, i) => (
-              <div
-                key={`${ins.label}-${i}`}
-                className={`px-2.5 py-1 rounded-xl border text-[10px] tabular-nums ${
-                  ins.kind === 'observed'
-                    ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-100'
-                    : 'bg-white/[0.05] border-white/12 text-white/85'
-                }`}
-              >
-                <span className="text-white/55 mr-1">{ins.label}:</span>
-                <strong className="font-bold">{ins.value}</strong>
-              </div>
-            ))}
+        {/* Content: Typing dots or live Markdown */}
+        {msg.streaming && waitingFirstToken && !msg.content ? (
+          <div className="flex items-center gap-1.5 py-1 text-white/70 text-[12.5px]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#FF6A1A] animate-bounce" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#FF6A1A] animate-bounce [animation-delay:120ms]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#FF6A1A] animate-bounce [animation-delay:240ms]" />
+            <span className="ml-1 text-[11.5px] text-white/60">Thinking...</span>
           </div>
+        ) : (
+          <MarkdownRenderer content={msg.content} />
         )}
 
-        {Array.isArray(msg.sections) &&
-          msg.sections.map((sec, sIdx) => {
-            const tag = sec.tag || '';
-            const tagClass =
-              tag === 'Observed'
-                ? 'bg-emerald-500/15 text-emerald-300'
-                : tag === 'Interpretation'
-                ? 'bg-amber-500/15 text-amber-200'
-                : tag === 'Target'
-                ? 'bg-[#FF6A1A]/20 text-[#FF6A1A]'
-                : 'bg-sky-500/15 text-sky-200';
-            return (
-              <div
-                key={`${sec.heading}-${sIdx}`}
-                className="rounded-xl bg-white/[0.035] border border-white/[0.08] p-2.5 space-y-1"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-white/60">
-                    {sec.heading}
-                  </p>
-                  {tag && (
-                    <span className={`px-1.5 py-0.5 rounded text-[8.5px] font-bold ${tagClass}`}>
-                      {tag}
-                    </span>
-                  )}
-                </div>
-                <ul className="space-y-1">
-                  {(sec.items || []).map((item, itIdx) => (
-                    <li key={itIdx} className="text-[10.5px] text-white/80 leading-snug flex gap-1.5">
-                      <span className="text-[#FF6A1A] font-bold flex-shrink-0">•</span>
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
-
-        {Array.isArray(msg.actions) && msg.actions.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 pt-0.5">
+        {/* Contextual Action Buttons (when applicable) */}
+        {!msg.streaming && Array.isArray(msg.actions) && msg.actions.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 pt-1">
             {msg.actions.map((act, aIdx) => (
               <button
                 key={`${act.label}-${aIdx}`}
                 type="button"
                 onClick={() => handleExecuteAction(act)}
-                className="px-3 py-1.5 rounded-full bg-[#FF6A1A]/20 hover:bg-[#FF6A1A] border border-[#FF6A1A]/50 text-[10px] font-bold text-white transition"
+                className="px-3 py-1.5 rounded-full bg-[#FF6A1A]/18 hover:bg-[#FF6A1A] border border-[#FF6A1A]/45 text-[10.5px] font-bold text-white transition"
               >
                 {act.label} →
               </button>
@@ -433,52 +594,160 @@ export default function AiCoachScreen() {
           </div>
         )}
 
-        {isLatest && Array.isArray(msg.follow_ups) && msg.follow_ups.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/[0.08]">
-            {msg.follow_ups.map((fq) => (
-              <button
-                key={fq}
-                type="button"
-                onClick={() => submitPrompt(fq)}
-                className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[9.5px] font-semibold text-white/75 transition"
-              >
-                {fq}
-              </button>
-            ))}
-          </div>
-        )}
+        {/* Follow-up Suggestions */}
+        {!msg.streaming &&
+          isLatest &&
+          Array.isArray(msg.follow_ups) &&
+          msg.follow_ups.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/[0.07]">
+              {msg.follow_ups.map((fq) => (
+                <button
+                  key={fq}
+                  type="button"
+                  disabled={isStreaming}
+                  onClick={() => submitPrompt(fq)}
+                  className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[10.5px] font-medium text-white/80 transition disabled:opacity-45"
+                >
+                  {fq}
+                </button>
+              ))}
+            </div>
+          )}
 
-        {Array.isArray(msg.data_sources) && msg.data_sources.length > 0 && (
-          <p className="text-[9px] text-white/40 truncate">
-            Grounded in: {msg.data_sources.join(' · ')}
+        {!msg.streaming && Array.isArray(msg.data_sources) && msg.data_sources.length > 0 && (
+          <p className="text-[9.5px] text-white/40 truncate">
+            Sources: {msg.data_sources.join(' · ')}
           </p>
         )}
       </div>
     );
   };
 
-  const modeSelectorRow = (
-    <div className="grid grid-cols-3 gap-1.5">
-      {COACH_MODES.map((m) => {
-        const active = coachMode === m;
-        return (
+  const renderComposer = (compact = false) => (
+    <div
+      className={`flex-shrink-0 border-t border-white/[0.08] bg-[#08121d]/95 ${
+        compact ? 'px-3 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))]' : 'px-4 py-3'
+      }`}
+      style={compact && keyboardOffset > 0 ? { paddingBottom: `${keyboardOffset + 8}px` } : undefined}
+    >
+      <div
+        className={`${
+          isDesktop ? 'max-w-3xl mx-auto' : 'w-full'
+        } rounded-2xl bg-[#0f1f30] border border-white/14 focus-within:border-[#FF6A1A]/70 transition px-3 py-2 flex items-end gap-2 shadow-lg`}
+      >
+        <button
+          type="button"
+          onClick={handleVoiceInput}
+          title={isListening ? 'Stop Voice Input' : 'Voice Input'}
+          className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition ${
+            isListening
+              ? 'bg-[#FF6A1A]/20 text-[#FF6A1A]'
+              : 'text-white/65 hover:text-white hover:bg-white/10'
+          }`}
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+            <path strokeLinecap="round" strokeLinejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
+          </svg>
+        </button>
+
+        <textarea
+          ref={textareaRef}
+          id="axion-input"
+          rows={1}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="Message Axion Intelligence..."
+          className="flex-1 bg-transparent text-[13px] sm:text-[13.5px] leading-relaxed text-white placeholder-white/50 focus:outline-none resize-none max-h-32 py-1"
+        />
+
+        {isStreaming ? (
           <button
-            key={m}
+            id="axion-stop-btn"
             type="button"
-            onClick={() => handleSelectMode(m)}
-            className={`coach-chip flex items-center justify-center gap-1.5 py-2 px-2 rounded-full transition-all ${
-              active
-                ? 'active bg-white/18 border border-white/30 text-[11px] font-semibold text-white shadow-sm'
-                : 'bg-white/5 border border-white/12 text-[11px] font-medium text-white/75 hover:bg-white/12'
-            }`}
+            onClick={handleStopStreaming}
+            title="Stop generating"
+            className="h-8 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center gap-1.5 flex-shrink-0 transition"
           >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-[#FF6A1A]' : 'bg-white/35'}`}
-            />
-            <span>{m}</span>
+            <span className="w-2.5 h-2.5 rounded-sm bg-white" />
+            <span>Stop</span>
           </button>
-        );
-      })}
+        ) : (
+          <button
+            id="axion-send-btn"
+            type="button"
+            disabled={!query.trim()}
+            onClick={() => submitPrompt()}
+            title="Send message"
+            className="w-8 h-8 rounded-xl bg-[#FF6A1A] hover:bg-[#ff7d38] text-white flex items-center justify-center flex-shrink-0 disabled:opacity-35 transition"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14M12 5l7 7-7 7" />
+            </svg>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderEmptyState = (compact = false) => (
+    <div className="flex flex-col items-center justify-center text-center py-6 sm:py-10 px-3 space-y-4">
+      <div className="w-11 h-11 rounded-2xl bg-[#FF6A1A]/18 border border-[#FF6A1A]/45 flex items-center justify-center text-[#FF6A1A] font-extrabold text-base">
+        AX
+      </div>
+      <div className="space-y-1 max-w-md">
+        <h3 className="text-[17px] sm:text-[19px] font-extrabold text-white tracking-tight">
+          How can I help your training today?
+        </h3>
+        <p className="text-[12px] text-white/60 leading-relaxed">
+          Ask about nutrition, stamina, recovery, exercise technique, or your saved Pose AI reports.
+        </p>
+      </div>
+
+      {proactiveBrief?.has_observation && (
+        <div
+          id="axion-proactive-brief"
+          className="w-full max-w-xl rounded-2xl bg-[#FF6A1A]/10 border border-[#FF6A1A]/35 p-3 text-left space-y-1.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-[#FF6A1A]">
+              Latest Pose AI Insight · {proactiveBrief.score_label}
+            </span>
+            {proactiveBrief.follow_up_question && (
+              <button
+                id="proactive-followup-btn"
+                type="button"
+                onClick={() => submitPrompt(proactiveBrief.follow_up_question)}
+                className="text-[10.5px] font-bold text-white underline"
+              >
+                Explain →
+              </button>
+            )}
+          </div>
+          <p className="text-[12px] font-semibold text-white/90">
+            {proactiveBrief.priority_issue}
+          </p>
+        </div>
+      )}
+
+      <div
+        className={`w-full max-w-xl grid gap-2 ${
+          compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'
+        }`}
+      >
+        {contextualSuggestions.slice(0, compact ? 4 : 6).map((q) => (
+          <button
+            key={q}
+            type="button"
+            disabled={isStreaming}
+            onClick={() => submitPrompt(q)}
+            className="text-left px-3.5 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] hover:border-[#FF6A1A]/45 text-[12px] font-medium text-white/85 transition"
+          >
+            {q}
+          </button>
+        ))}
+      </div>
     </div>
   );
 
@@ -488,569 +757,378 @@ export default function AiCoachScreen() {
       className={`phone-frame${activeScreen === 1 ? ' active-highlight' : ''}`}
       aria-label="Screen 01: Axion Intelligence"
     >
-      <div className="phone-screen screen-1-bg">
+      <div className="phone-screen screen-1-bg !bg-[#08121d]">
         {isDesktop ? (
-          <div className="flex flex-col h-full min-h-0">
-            {/* Desktop Top Bar */}
-            <div className="px-6 pt-4 pb-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setActiveScreen(2)}
-                  title="Back to Activity"
-                  className="circle-icon-btn glass-btn"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                  </svg>
-                </button>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-[16px] font-extrabold tracking-tight text-white">
-                      AXION INTELLIGENCE
-                    </h2>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider ${
-                        backendConnected
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-rose-500/20 text-rose-300'
-                      }`}
-                    >
-                      {backendConnected ? 'Telemetry Connected' : 'Backend Offline'}
-                    </span>
-                    {coachStatus && (
-                      <span
-                        id="axion-provider-badge"
-                        className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider ${
-                          coachStatus.gemini_configured
-                            ? 'bg-sky-500/20 text-sky-200'
-                            : 'bg-white/10 text-white/65'
-                        }`}
-                      >
-                        {coachStatus.gemini_configured
-                          ? `Gemini (${coachStatus.model})`
-                          : 'Diagnostic Fallback'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[10.5px] text-white/60">
-                    Your intelligent training companion · {MODE_DESCRIPTIONS[coachMode]}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {messages.length > 0 && (
+          /* DESKTOP CHATGPT-STYLE WORKSPACE */
+          <div className="flex h-full min-h-0 bg-[#08121d]">
+            {/* Left Chat & History Sidebar */}
+            <aside className="w-[268px] flex-shrink-0 border-r border-white/[0.08] bg-[#060e17] flex flex-col min-h-0">
+              <div className="p-3.5 border-b border-white/[0.08] space-y-2">
+                <div className="flex items-center gap-2">
                   <button
+                    id="axion-new-chat-btn"
                     type="button"
-                    onClick={handleClearHistory}
-                    className="px-3 py-1.5 rounded-full glass-btn text-[10.5px] font-bold text-white/80 hover:text-white"
+                    onClick={handleNewChat}
+                    className="flex-1 px-3 py-2 rounded-xl bg-[#FF6A1A] hover:bg-[#ff7d38] text-white text-[12px] font-extrabold flex items-center justify-center gap-1.5 transition"
                   >
-                    Clear Chat
+                    <span>+ New Chat</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setActiveScreen(7)}
-                  className="px-3.5 py-1.5 rounded-full bg-[#FF6A1A] text-white text-[11px] font-extrabold shadow"
-                >
-                  Open Pose AI →
-                </button>
-              </div>
-            </div>
-
-            {/* Desktop 2-Column Intelligence Workspace */}
-            <div className="p-5 lg:p-6 flex-1 min-h-0 overflow-y-auto no-scrollbar">
-              <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] gap-5 items-stretch">
-                {/* Left Column: Hero Identity + Connected Data Snapshot + Suggested Questions */}
-                <aside className="space-y-4 min-w-0 flex flex-col">
-                  {/* Editorial Athlete Banner */}
-                  <div className="relative rounded-[24px] overflow-hidden border border-white/14 p-5 min-h-[205px] flex flex-col justify-between shadow-lg">
-                    <img
-                      src="https://images.unsplash.com/photo-1552674605-db6ffd4facb5?auto=format&fit=crop&w=900&q=85"
-                      alt="Athletic runner"
-                      onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        e.currentTarget.src = 'https://placehold.co/600x360/132c44/ffffff?text=Axion+Intelligence';
-                      }}
-                      className="absolute inset-0 w-full h-full object-cover object-[58%_25%] brightness-[0.65] contrast-[1.08]"
-                    />
-                    <div
-                      className="absolute inset-0 pointer-events-none"
-                      style={{
-                        background:
-                          'linear-gradient(180deg, rgba(10,24,40,0.65) 0%, rgba(10,22,34,0.88) 100%)',
-                      }}
-                    />
-                    <div className="relative z-10">
-                      <span className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-[#FF6A1A]">
-                        Axion 2.5 Intelligence
-                      </span>
-                      <h3 className="text-[24px] font-extrabold text-white leading-tight mt-1">
-                        Train Smart.{' '}
-                        <span className="bg-[#FF6A1A] px-2 py-0.5 rounded text-white">
-                          Stay Strong
-                        </span>
-                      </h3>
-                      <p className="text-[11px] text-white/75 mt-1.5 leading-relaxed">
-                        Context-aware diagnostics grounded in your live Pose AI reports, workout
-                        history, and form telemetry.
-                      </p>
-                    </div>
-                    <div className="relative z-10 pt-3 flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveScreen(7)}
-                        className="px-3.5 py-1.5 rounded-full glass-btn text-[10px] font-bold uppercase tracking-wider text-white flex items-center gap-1.5"
-                      >
-                        <span>Pose AI Trainer</span>
-                        <span className="text-[#FF6A1A]">▶</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveScreen(4)}
-                        className="px-3.5 py-1.5 rounded-full glass-btn text-[10px] font-bold uppercase tracking-wider text-white/85"
-                      >
-                        Workouts
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Live Data Grounding Snapshot */}
-                  <div className="rounded-[22px] bg-[#0B1622]/78 border border-white/10 p-4 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-white/45">
-                        Connected Context
-                      </span>
-                      <span className="text-[10px] font-semibold text-[#FF6A1A] tabular-nums">
-                        {poseExercises.length} exercises
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 text-[10.5px]">
-                      <div className="rounded-xl bg-white/[0.04] p-2.5">
-                        <p className="text-white/50 text-[9.5px]">Weekly Progress</p>
-                        <p className="font-extrabold text-white tabular-nums mt-0.5">
-                          {weekDays}/{weeklyGoal} days · {weekReps} reps/s
-                        </p>
-                      </div>
-                      <div className="rounded-xl bg-white/[0.04] p-2.5">
-                        <p className="text-white/50 text-[9.5px]">Last Video Score</p>
-                        <p className="font-extrabold text-[#FF6A1A] tabular-nums mt-0.5">
-                          {videoResult
-                            ? `${videoResult.form_score}/100 (${String(videoResult.type || '').replace(/_/g, ' ')})`
-                            : 'No clip analyzed'}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Suggested Prompts */}
-                  <div className="rounded-[22px] bg-[#0B1622]/78 border border-white/10 p-4 space-y-2">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-white/45">
-                      Ask Axion Intelligence
-                    </p>
-                    <div className="space-y-1.5">
-                      {contextualSuggestions.map((q) => (
-                        <button
-                          key={q}
-                          type="button"
-                          disabled={isLoading}
-                          onClick={() => submitPrompt(q)}
-                          className="w-full text-left px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-[#FF6A1A]/15 border border-white/[0.07] hover:border-[#FF6A1A]/45 text-[11px] font-medium text-white/85 transition disabled:opacity-50"
-                        >
-                          {q}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </aside>
-
-                {/* Right Column: Conversational Intelligence Stage */}
-                <div className="rounded-[26px] bg-[#0B1622]/75 border border-white/12 flex flex-col min-h-[540px] max-h-[680px] overflow-hidden">
-                  <div className="px-4 py-3 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-[11px] font-extrabold text-white">Coaching Session</p>
-                      <p className="text-[9.5px] text-white/50">
-                        Reads live stats, Pose AI video diagnostics, and workout history
-                      </p>
-                    </div>
-                    <div className="w-60">{modeSelectorRow}</div>
-                  </div>
-
-                  {/* Scrollable Thread */}
-                  <div
-                    id="axion-chat-thread"
-                    className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3"
-                  >
-                    {proactiveBrief && (
-                      <div
-                        id="axion-proactive-brief"
-                        className={`rounded-2xl border p-3.5 space-y-2 ${
-                          proactiveBrief.has_observation
-                            ? 'bg-[#FF6A1A]/10 border-[#FF6A1A]/40'
-                            : 'bg-white/[0.035] border-white/10'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 rounded-full bg-[#FF6A1A] text-white text-[9px] font-extrabold uppercase tracking-wider">
-                              Proactive Insight
-                            </span>
-                            <span className="text-[11px] font-bold text-white">
-                              {proactiveBrief.source_label}
-                            </span>
-                          </div>
-                          {proactiveBrief.score_label && (
-                            <span className="text-[10.5px] font-extrabold text-[#FF6A1A] tabular-nums">
-                              {proactiveBrief.score_label} · {proactiveBrief.metric_summary}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10.5px]">
-                          <div className="rounded-xl bg-[#0B1622]/70 p-2.5">
-                            <p className="text-[9px] font-bold uppercase tracking-wider text-white/50">
-                              Most Important Issue
-                            </p>
-                            <p className="text-white/90 font-semibold mt-0.5">
-                              {proactiveBrief.priority_issue}
-                            </p>
-                          </div>
-                          <div className="rounded-xl bg-[#0B1622]/70 p-2.5">
-                            <p className="text-[9px] font-bold uppercase tracking-wider text-white/50">
-                              Improvement Priority
-                            </p>
-                            <p className="text-white/85 mt-0.5">
-                              {proactiveBrief.improvement_priority}
-                            </p>
-                          </div>
-                        </div>
-
-                        <p className="text-[10.5px] text-white/75 leading-snug">
-                          <strong className="text-white">Practice Focus:</strong>{' '}
-                          {proactiveBrief.practice_focus}
-                        </p>
-
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          {proactiveBrief.follow_up_question && (
-                            <button
-                              id="proactive-followup-btn"
-                              type="button"
-                              onClick={() => submitPrompt(proactiveBrief.follow_up_question)}
-                              className="px-3 py-1.5 rounded-full orange-glow-btn text-[10px] font-extrabold text-white"
-                            >
-                              Ask: {proactiveBrief.follow_up_question}
-                            </button>
-                          )}
-                          {(proactiveBrief.actions || []).map((act, i) => (
-                            <button
-                              key={`${act.label}-${i}`}
-                              type="button"
-                              onClick={() => handleExecuteAction(act)}
-                              className="px-2.5 py-1.5 rounded-full glass-btn text-[10px] font-bold text-white/85"
-                            >
-                              {act.label} →
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {messages.length === 0 ? (
-                      <div className="h-full flex flex-col items-center justify-center text-center px-6 py-8 space-y-2.5">
-                        <div className="w-12 h-12 rounded-2xl bg-[#FF6A1A]/15 border border-[#FF6A1A]/40 flex items-center justify-center text-[#FF6A1A] font-extrabold text-lg">
-                          AI
-                        </div>
-                        <h4 className="text-[15px] font-extrabold text-white">
-                          AXION INTELLIGENCE
-                        </h4>
-                        <p className="text-[11.5px] text-white/65 max-w-md leading-relaxed">
-                          Ask about your technique, errors from your latest Pose AI video analysis,
-                          custom workout planning, or weekly training progress.
-                        </p>
-                      </div>
-                    ) : (
-                      messages.map((m, idx) => renderMessageBubble(m, idx))
-                    )}
-
-                    {isLoading && (
-                      <div className="rounded-2xl bg-[#0B1622]/85 border border-[#FF6A1A]/40 p-3 flex items-center gap-2.5 text-[11px] text-white/85">
-                        <span className="w-2 h-2 rounded-full bg-[#FF6A1A] animate-ping" />
-                        <span>Analyzing your training telemetry &amp; Pose AI records...</span>
-                      </div>
-                    )}
-
-                    {errorMsg && (
-                      <div className="rounded-2xl bg-rose-500/15 border border-rose-400/45 p-3 text-[11px] text-rose-200 flex items-center justify-between gap-2">
-                        <span>{errorMsg}</span>
-                        <button
-                          type="button"
-                          onClick={() => setErrorMsg('')}
-                          className="text-xs font-bold text-white/75 hover:text-white"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    )}
-
-                    <div ref={chatEndRef} />
-                  </div>
-
-                  {/* Composer */}
-                  <form
-                    onSubmit={handleFormSubmit}
-                    className="p-3 border-t border-white/[0.08] bg-[#08101a]/75 flex items-center gap-2"
-                  >
-                    <button
-                      type="button"
-                      onClick={handleVoiceInput}
-                      title={isListening ? 'Stop Voice Input' : 'Voice Prompt'}
-                      className={`w-9 h-9 rounded-full glass-btn flex items-center justify-center flex-shrink-0 ${
-                        isListening ? 'border-[#FF6A1A] text-[#FF6A1A]' : 'text-white/85'
-                      }`}
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
-                      </svg>
-                    </button>
-
-                    <input
-                      id="axion-input"
-                      type="text"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder="Ask Axion Intelligence about your form, video report, or next workout..."
-                      className="flex-1 rounded-full bg-white/[0.06] border border-white/12 px-4 py-2 text-[12px] text-white placeholder-white/55 focus:outline-none focus:border-[#FF6A1A]"
-                    />
-
-                    <button
-                      id="axion-send-btn"
-                      type="submit"
-                      disabled={isLoading || !query.trim()}
-                      className="px-4 py-2 rounded-full orange-glow-btn text-[11.5px] font-extrabold text-white disabled:opacity-45 flex items-center gap-1.5 flex-shrink-0"
-                    >
-                      <span>Ask</span>
-                    </button>
-                  </form>
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : (
-          /* MOBILE PREVIEW / PHONE MODE */
-          <>
-            <div className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden">
-              <img
-                src="https://images.unsplash.com/photo-1552674605-db6ffd4facb5?auto=format&fit=crop&w=900&q=85"
-                alt="Athletic man sprinting mid-stride"
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  e.currentTarget.src = 'https://placehold.co/364x764/132c44/ffffff?text=Axion+Runner';
-                }}
-                className="w-full h-full object-cover object-[58%_26%] scale-[1.06] contrast-[1.08] saturate-[1.12] brightness-[0.88]"
-              />
-              <div
-                className="absolute inset-0"
-                style={{
-                  background:
-                    'linear-gradient(180deg, rgba(13, 34, 54, 0.84) 0%, rgba(16, 42, 66, 0.34) 32%, rgba(11, 22, 34, 0.08) 54%, rgba(9, 19, 30, 0.90) 100%)',
-                }}
-              />
-            </div>
-
-            <div className="relative z-10 px-6 pt-3.5">
-              <StatusBar />
-
-              <div className="header-row">
-                <button
-                  type="button"
-                  onClick={() => setActiveScreen(2)}
-                  title="Back to Activity"
-                  className="circle-icon-btn glass-btn"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                  </svg>
-                </button>
-
-                <div className="px-3.5 py-1.5 rounded-full glass-btn text-[10px] font-bold text-white/95 tracking-wider uppercase">
-                  Axion Intelligence
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveScreen(7)}
-                  title="Open Pose AI"
-                  className="circle-icon-btn glass-btn"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 8h16M4 12h16M4 16h16" />
-                  </svg>
-                </button>
-              </div>
-
-              <div className="mt-3">
-                <h2 className="text-[24px] font-extrabold leading-[1.14] tracking-tight text-white">
-                  Train Smart
-                  <br />
-                  <span className="inline-flex items-center gap-1.5 mt-0.5">
-                    <span>Stay</span>
-                    <span className="bg-[#FF6A1A] text-white px-2 py-0.5 rounded-[4px]">
-                      Strong
-                    </span>
-                  </span>
-                </h2>
-                <p className="text-[10.5px] text-white/75 mt-1.5">
-                  Your intelligent training companion.
-                </p>
-              </div>
-            </div>
-
-            {/* Bottom Frosted AI Intelligence Drawer */}
-            <div className="relative z-10 px-3 pb-2.5 mt-auto flex flex-col min-h-0 max-h-[58%]">
-              <div className="glass-drawer rounded-[28px] p-3 flex flex-col gap-2 min-h-0">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex-1">{modeSelectorRow}</div>
                   {messages.length > 0 && (
                     <button
                       type="button"
-                      onClick={handleClearHistory}
-                      className="text-[9.5px] font-bold text-white/60 hover:text-white px-1.5"
+                      onClick={handleClearCurrentChat}
+                      title="Clear current conversation"
+                      className="px-2.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white/75 text-[11px] font-bold transition"
                     >
                       Clear
                     </button>
                   )}
                 </div>
 
-                {/* Compact Scrollable Conversation */}
-                {messages.length > 0 || isLoading || errorMsg ? (
-                  <div
-                    id="axion-chat-thread"
-                    className="max-h-[210px] overflow-y-auto no-scrollbar space-y-2 pr-0.5"
-                  >
-                    {messages.map((m, idx) => renderMessageBubble(m, idx))}
-                    {isLoading && (
-                      <p className="text-[10.5px] text-white/80 px-2 py-1">
-                        Analyzing your training telemetry...
-                      </p>
-                    )}
-                    {errorMsg && (
-                      <p className="text-[10px] text-rose-200 px-2 py-1">{errorMsg}</p>
-                    )}
-                    <div ref={chatEndRef} />
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    {proactiveBrief?.has_observation && (
-                      <div
-                        id="axion-proactive-brief"
-                        className="rounded-xl bg-[#FF6A1A]/15 border border-[#FF6A1A]/40 p-2 text-[10px] space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-extrabold text-[#FF6A1A] uppercase tracking-wider text-[8.5px]">
-                            Proactive Brief · {proactiveBrief.score_label}
-                          </span>
-                          <button
-                            id="proactive-followup-btn"
-                            type="button"
-                            onClick={() => submitPrompt(proactiveBrief.follow_up_question)}
-                            className="text-[9px] font-bold text-white underline"
-                          >
-                            Explain →
-                          </button>
-                        </div>
-                        <p className="text-white/90 font-semibold truncate">
-                          {proactiveBrief.priority_issue}
-                        </p>
-                      </div>
-                    )}
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                      {contextualSuggestions.slice(0, 3).map((q) => (
-                        <button
-                          key={q}
-                          type="button"
-                          onClick={() => submitPrompt(q)}
-                          className="px-2.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-[9.5px] font-semibold text-white whitespace-nowrap"
-                        >
-                          {q}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {showQuickMenu && (
-                  <div className="space-y-1 max-h-28 overflow-y-auto no-scrollbar">
-                    {contextualSuggestions.map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        onClick={() => submitPrompt(q)}
-                        className="w-full text-left px-2.5 py-1.5 rounded-xl bg-[#0B1622]/75 text-[10px] text-white/85 truncate"
-                      >
-                        {q}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <form onSubmit={handleFormSubmit} className="flex items-center gap-1.5 px-1">
-                  <input
-                    id="axion-input"
-                    type="text"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Ask Axion Intelligence..."
-                    className="w-full bg-transparent text-xs text-white placeholder-white/70 focus:outline-none"
-                  />
-                </form>
-
-                <div className="flex items-center justify-between pt-0.5">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowQuickMenu((v) => !v)}
-                      title="Suggested Questions"
-                      className="w-8 h-8 rounded-full glass-btn flex items-center justify-center text-white/90"
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleVoiceInput}
-                      title="Voice Prompt"
-                      className={`w-8 h-8 rounded-full glass-btn flex items-center justify-center ${
-                        isListening ? 'text-[#FF6A1A] border-[#FF6A1A]' : 'text-white/90'
-                      }`}
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
-                      </svg>
-                    </button>
-                  </div>
-
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
-                    id="axion-send-btn"
                     type="button"
-                    disabled={isLoading || !query.trim()}
-                    onClick={() => submitPrompt()}
-                    title="Send Prompt"
-                    className="w-9 h-9 rounded-full orange-glow-btn flex items-center justify-center text-white disabled:opacity-45"
+                    id="axion-tab-chat"
+                    onClick={() => setMainView('chat')}
+                    className={`py-1.5 rounded-lg text-[11px] font-bold transition ${
+                      mainView === 'chat'
+                        ? 'bg-white/14 text-white'
+                        : 'text-white/60 hover:text-white'
+                    }`}
                   >
-                    <svg className="w-4 h-4 -rotate-12 translate-x-[0.5px]" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
-                    </svg>
+                    Conversations
+                  </button>
+                  <button
+                    type="button"
+                    id="axion-tab-history"
+                    onClick={() => setMainView('training_history')}
+                    className={`py-1.5 rounded-lg text-[11px] font-bold transition ${
+                      mainView === 'training_history'
+                        ? 'bg-white/14 text-white'
+                        : 'text-white/60 hover:text-white'
+                    }`}
+                  >
+                    Training Log
                   </button>
                 </div>
               </div>
 
-              <div className="home-indicator" />
+              {/* Saved Chat Threads */}
+              <div className="flex-1 overflow-y-auto no-scrollbar p-2.5 space-y-1">
+                <p className="px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.14em] text-white/40">
+                  Chat History
+                </p>
+                {threads.map((t) => {
+                  const isActive = t.id === activeThread.id && mainView === 'chat';
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => handleSelectThread(t.id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => e.key === 'Enter' && handleSelectThread(t.id)}
+                      className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[11.5px] cursor-pointer transition ${
+                        isActive
+                          ? 'bg-white/[0.10] text-white font-semibold'
+                          : 'text-white/65 hover:bg-white/[0.05] hover:text-white'
+                      }`}
+                    >
+                      <span className="truncate">{t.title}</span>
+                      {threads.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteThread(t.id, e)}
+                          title="Delete conversation"
+                          className="opacity-0 group-hover:opacity-100 text-white/45 hover:text-rose-300 text-xs px-1"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Compact Grounding Footer */}
+              <div className="p-3 border-t border-white/[0.08] space-y-2 text-[10.5px]">
+                <div className="flex items-center justify-between text-white/55">
+                  <span>Weekly Activity</span>
+                  <strong className="text-white tabular-nums">
+                    {weekDays}/{weeklyGoal}d · {weekReps} reps/s
+                  </strong>
+                </div>
+                <div className="flex items-center justify-between text-white/55">
+                  <span>Last Video</span>
+                  <strong className="text-[#FF6A1A] tabular-nums truncate max-w-[130px]">
+                    {videoResult
+                      ? `${videoResult.form_score}/100 ${String(videoResult.type || '').replace(/_/g, ' ')}`
+                      : 'None'}
+                  </strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveScreen(7)}
+                  className="w-full py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white/85 font-bold text-[11px] transition"
+                >
+                  Open Pose AI →
+                </button>
+              </div>
+            </aside>
+
+            {/* Right Main Conversation Column */}
+            <div className="flex-1 flex flex-col min-w-0 min-h-0">
+              {/* Top Header */}
+              <header className="px-5 py-3 border-b border-white/[0.08] flex items-center justify-between gap-3 flex-shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveScreen(4)}
+                    title="Go to Workouts"
+                    className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white/85"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                    </svg>
+                  </button>
+                  <h2 className="text-[14px] font-extrabold tracking-tight text-white truncate">
+                    AXION INTELLIGENCE
+                  </h2>
+                  {coachStatus && (
+                    <span
+                      id="axion-provider-badge"
+                      title={headerModelLabel || ''}
+                      className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider ${
+                        activeProviderIsGemini
+                          ? 'bg-sky-500/20 text-sky-200'
+                          : 'bg-white/10 text-white/65'
+                      }`}
+                    >
+                      {activeProviderIsGemini ? 'Gemini Live' : 'Backup Mode'}
+                    </span>
+                  )}
+                </div>
+
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider ${
+                    backendConnected
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'bg-rose-500/15 text-rose-300'
+                  }`}
+                >
+                  {backendConnected ? 'Connected' : 'Offline'}
+                </span>
+              </header>
+
+              {mainView === 'training_history' ? (
+                <div className="flex-1 overflow-y-auto p-5">
+                  <div className="max-w-3xl mx-auto">
+                    <TrainingHistoryPanel
+                      backendConnected={backendConnected}
+                      refreshToken={trainingHistoryVersion}
+                      onAskCoach={(prompt) => submitPrompt(prompt)}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div
+                    id="axion-chat-thread"
+                    className="flex-1 min-h-0 overflow-y-auto px-5 py-4"
+                  >
+                    <div className="max-w-3xl mx-auto space-y-4">
+                      {messages.length === 0
+                        ? renderEmptyState(false)
+                        : messages.map((m, idx) => renderMessage(m, idx))}
+
+                      {errorState && (
+                        <div className="rounded-2xl bg-rose-500/15 border border-rose-400/40 p-3.5 text-[12px] text-rose-100 flex items-center justify-between gap-3">
+                          <span>{errorState.message}</span>
+                          {errorState.failedPrompt && (
+                            <button
+                              type="button"
+                              onClick={() => submitPrompt(errorState.failedPrompt)}
+                              className="px-3 py-1 rounded-full bg-rose-500/30 hover:bg-rose-500/50 text-white font-bold text-[11px] flex-shrink-0"
+                            >
+                              Retry
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <div ref={chatEndRef} />
+                    </div>
+                  </div>
+                  {renderComposer(false)}
+                </>
+              )}
             </div>
-          </>
+          </div>
+        ) : (
+          /* FULL-SCREEN MOBILE CHAT APPLICATION */
+          <div className="flex flex-col h-full min-h-0 bg-[#08121d] relative">
+            {/* Compact Mobile Header */}
+            <header className="flex-shrink-0 px-3 pt-2.5 pb-2 border-b border-white/[0.08] flex items-center justify-between gap-2 bg-[#08121d]">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveScreen(4)}
+                  title="Go to Workouts"
+                  className="w-8 h-8 rounded-full bg-white/[0.07] flex items-center justify-center text-white/90 flex-shrink-0"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                  </svg>
+                </button>
+                <div className="min-w-0">
+                  <h2 className="text-[12.5px] font-extrabold tracking-tight text-white truncate">
+                    AXION INTELLIGENCE
+                  </h2>
+                  {coachStatus && (
+                    <span
+                      id="axion-provider-badge"
+                      title={headerModelLabel || ''}
+                      className={`inline-block text-[8.5px] font-bold uppercase tracking-wider ${
+                        activeProviderIsGemini ? 'text-sky-300' : 'text-white/55'
+                      }`}
+                    >
+                      {activeProviderIsGemini ? 'Gemini Live' : 'Backup Mode'}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                <button
+                  id="axion-history-toggle-btn"
+                  type="button"
+                  onClick={() => setMobileDrawerOpen((v) => !v)}
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition ${
+                    mobileDrawerOpen
+                      ? 'bg-[#FF6A1A] text-white'
+                      : 'bg-white/[0.08] text-white/85'
+                  }`}
+                >
+                  History
+                </button>
+                <button
+                  id="axion-new-chat-btn"
+                  type="button"
+                  onClick={handleNewChat}
+                  title="New Chat"
+                  className="px-2.5 py-1 rounded-full bg-white/[0.08] text-white/90 text-[10px] font-bold"
+                >
+                  + New
+                </button>
+              </div>
+            </header>
+
+            {/* Mobile History Overlay Drawer (Chat Threads + Training History) */}
+            {mobileDrawerOpen ? (
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 bg-[#08121d]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="grid grid-cols-2 gap-1.5 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => setMobileDrawerTab('chats')}
+                      className={`py-1.5 rounded-xl text-[11px] font-bold ${
+                        mobileDrawerTab === 'chats'
+                          ? 'bg-[#FF6A1A] text-white'
+                          : 'bg-white/[0.06] text-white/70'
+                      }`}
+                    >
+                      Chats ({threads.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMobileDrawerTab('training')}
+                      className={`py-1.5 rounded-xl text-[11px] font-bold ${
+                        mobileDrawerTab === 'training'
+                          ? 'bg-[#FF6A1A] text-white'
+                          : 'bg-white/[0.06] text-white/70'
+                      }`}
+                    >
+                      Training Log
+                    </button>
+                  </div>
+                  {messages.length > 0 && mobileDrawerTab === 'chats' && (
+                    <button
+                      type="button"
+                      onClick={handleClearCurrentChat}
+                      className="px-2.5 py-1.5 rounded-xl bg-white/[0.06] text-[10px] font-bold text-white/75"
+                    >
+                      Clear Chat
+                    </button>
+                  )}
+                </div>
+
+                {mobileDrawerTab === 'chats' ? (
+                  <div className="space-y-1.5">
+                    {threads.map((t) => (
+                      <div
+                        key={t.id}
+                        onClick={() => handleSelectThread(t.id)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => e.key === 'Enter' && handleSelectThread(t.id)}
+                        className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-[12px] cursor-pointer ${
+                          t.id === activeThread.id
+                            ? 'bg-[#FF6A1A]/15 border-[#FF6A1A]/50 text-white font-semibold'
+                            : 'bg-white/[0.04] border-white/[0.08] text-white/80'
+                        }`}
+                      >
+                        <span className="truncate">{t.title}</span>
+                        {threads.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteThread(t.id, e)}
+                            className="text-white/50 hover:text-rose-300 text-xs px-1"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <TrainingHistoryPanel
+                    backendConnected={backendConnected}
+                    refreshToken={trainingHistoryVersion}
+                    onAskCoach={(prompt) => submitPrompt(prompt)}
+                    compact
+                  />
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Full-Height Mobile Conversation Thread */}
+                <div
+                  id="axion-chat-thread"
+                  className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-3"
+                >
+                  {messages.length === 0
+                    ? renderEmptyState(true)
+                    : messages.map((m, idx) => renderMessage(m, idx))}
+
+                  {errorState && (
+                    <div className="rounded-2xl bg-rose-500/15 border border-rose-400/40 p-3 text-[11.5px] text-rose-100 flex items-center justify-between gap-2">
+                      <span>{errorState.message}</span>
+                      {errorState.failedPrompt && (
+                        <button
+                          type="button"
+                          onClick={() => submitPrompt(errorState.failedPrompt)}
+                          className="px-2.5 py-1 rounded-full bg-rose-500/30 text-white font-bold text-[10.5px] flex-shrink-0"
+                        >
+                          Retry
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div ref={chatEndRef} />
+                </div>
+
+                {renderComposer(true)}
+              </>
+            )}
+          </div>
         )}
       </div>
     </section>

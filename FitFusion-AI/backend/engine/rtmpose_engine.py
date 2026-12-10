@@ -618,6 +618,12 @@ class RTMPoseEngine:
         best_idx = int(np.argmax([float(np.mean(s[:17])) for s in scores_all]))
         kps = keypoints_all[best_idx][:17]
         scs = scores_all[best_idx][:17]
+        h_img, w_img = bgr_frame.shape[:2]
+        if w_img > 0 and h_img > 0:
+            counter.last_norm_kps = [
+                [round(float(kps[idx][0]) / w_img, 4), round(float(kps[idx][1]) / h_img, 4), round(float(scs[idx]), 3)]
+                for idx in range(min(17, len(kps)))
+            ]
 
         angle = counter.update(kps, scs, timestamp_sec, frame=annotated)
         if counter.pose_incomplete:

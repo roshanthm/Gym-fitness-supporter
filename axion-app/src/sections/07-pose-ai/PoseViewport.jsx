@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+
 export default function PoseViewport({
   videoRef,
   canvasRef,
@@ -18,24 +20,78 @@ export default function PoseViewport({
   flags,
   onToggleFlag,
   stats,
+  retainedError = null,
   isPresentation = false,
 }) {
+  const overlayCanvasRef = useRef(null);
+
   const showAnnotatedImg =
-    cameraActive && activeMode === 'browser' && Boolean(annotatedFrame);
+    cameraActive && activeMode === 'browser' && Boolean(annotatedFrame) && !stats?.skeleton;
   const showLocalImg =
     cameraActive && activeMode === 'local' && Boolean(localStreamUrl);
-  const showRawPreview =
-    cameraActive && activeMode === 'browser' && !annotatedFrame;
+  const showLiveVideo = cameraActive && activeMode === 'browser' && !showAnnotatedImg;
 
   const isUnsupported = currentExercise && currentExercise.supported === false;
   const guidance = currentExercise?.camera_guidance;
   const missingList = Array.isArray(stats?.missing_parts) ? stats.missing_parts : [];
   const activeErrs = Array.isArray(stats?.active_errors) ? stats.active_errors : [];
+  const primaryError = activeErrs[0] || retainedError;
   const liveGuidanceText =
     stats?.camera_guidance ||
     (missingList.length > 0
       ? `Missing ${missingList.join(', ')} — step back to fit required joints.`
       : 'Ensure full-body head-to-toe visibility');
+
+  // Draw lightweight 60fps skeleton overlay directly over the native <video> element
+  useEffect(() => {
+    const canvas = overlayCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const skel = stats?.skeleton;
+    if (!cameraActive || activeMode !== 'browser' || !flags?.skeleton || !skel?.points?.length) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const pts = skel.points;
+    const edges = skel.edges || [];
+    const hasErr = Boolean(stats?.has_error);
+    const strokeCol = hasErr ? '#FF6A1A' : '#38D6B2';
+    const jointCol = hasErr ? '#FFB380' : '#FFFFFF';
+
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = strokeCol;
+
+    for (const [i, j] of edges) {
+      const p1 = pts[i];
+      const p2 = pts[j];
+      if (!p1 || !p2) continue;
+      if ((p1[2] ?? 1) < 0.35 || (p2[2] ?? 1) < 0.35) continue;
+      ctx.beginPath();
+      ctx.moveTo(p1[0] * w, p1[1] * h);
+      ctx.lineTo(p2[0] * w, p2[1] * h);
+      ctx.stroke();
+    }
+
+    for (let idx = 0; idx < pts.length; idx += 1) {
+      const pt = pts[idx];
+      if (!pt || (pt[2] ?? 1) < 0.35) continue;
+      ctx.beginPath();
+      ctx.arc(pt[0] * w, pt[1] * h, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = jointCol;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = strokeCol;
+      ctx.stroke();
+    }
+  }, [cameraActive, activeMode, flags?.skeleton, stats?.skeleton, stats?.has_error]);
 
   return (
     <div
@@ -44,28 +100,39 @@ export default function PoseViewport({
       }`}
     >
       <div className={`pose-viewport ${isPresentation ? 'flex-1 min-h-0' : ''}`}>
-        {/* Raw browser webcam element (used as capture source; visible only until first annotated frame arrives) */}
+        {/* Smooth native 30-60fps browser webcam preview (always visible during Browser Cam) */}
         <video
           ref={videoRef}
           id="pose-webcam-video"
           autoPlay
           playsInline
           muted
-          className={`${showRawPreview ? 'z-10 ' : 'opacity-0 pointer-events-none '}${
+          className={`${showLiveVideo ? 'z-10 ' : 'opacity-0 pointer-events-none '}${
             flags.mirror ? 'mirrored' : ''
           }`}
         />
 
-        {/* Offscreen frame-capture canvas (kept inside layered container, never pushed out of viewport) */}
+        {/* Transparent 60fps skeleton overlay canvas (drawn from backend landmarks) */}
+        <canvas
+          ref={overlayCanvasRef}
+          id="pose-overlay-canvas"
+          width={640}
+          height={480}
+          className={`absolute inset-0 w-full h-full object-cover pointer-events-none z-20 ${
+            showLiveVideo && flags?.skeleton ? '' : 'hidden'
+          }`}
+        />
+
+        {/* Offscreen frame-capture canvas (used only for JPEG capture) */}
         <canvas
           ref={canvasRef}
           id="pose-skeleton-canvas"
-          width={640}
-          height={480}
+          width={480}
+          height={360}
           className="opacity-0 pointer-events-none"
         />
 
-        {/* Real backend-annotated frame (Browser Cam) */}
+        {/* Fallback annotated frame if skeleton landmarks aren't present */}
         {showAnnotatedImg && (
           <img
             src={annotatedFrame}
@@ -84,16 +151,24 @@ export default function PoseViewport({
           />
         )}
 
-        {/* Live Stage & Active Correction Overlay on Camera */}
+        {/* Live Stage & Active/Retained Form Correction Overlay on Camera */}
         {cameraActive && hasBackendFrame && poseDetected && (
-          <div className="absolute top-2.5 right-2.5 z-30 flex flex-col items-end gap-1 pointer-events-none">
+          <div className="absolute top-2.5 right-2.5 z-30 flex flex-col items-end gap-1 pointer-events-none max-w-[75%]">
             <span className="px-2.5 py-0.5 rounded-full bg-[#0B1622]/85 border border-white/20 text-[10px] font-extrabold text-white tracking-wider uppercase backdrop-blur-md">
               {stats?.stage || 'TRACKING'}
             </span>
-            {activeErrs.length > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full bg-[#FF6A1A]/90 text-[10px] font-bold text-white shadow">
-                ⚠ {activeErrs[0].title || activeErrs[0].stage}
-              </span>
+            {primaryError && (
+              <div className="px-2.5 py-1 rounded-xl bg-[#0B1622]/90 border border-[#FF6A1A] text-right shadow-lg backdrop-blur-md">
+                <p className="text-[10px] font-extrabold text-[#FF6A1A]">
+                  ⚠ {primaryError.title || primaryError.stage}
+                  {primaryError.body_part ? ` · ${primaryError.body_part}` : ''}
+                </p>
+                {primaryError.correction && (
+                  <p className="text-[9.5px] text-white/90 leading-tight mt-0.5">
+                    {primaryError.correction}
+                  </p>
+                )}
+              </div>
             )}
           </div>
         )}
