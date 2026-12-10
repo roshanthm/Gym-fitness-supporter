@@ -732,10 +732,10 @@ class HybridProcessor:
         src_fps = float(cap.get(cv2.CAP_PROP_FPS))
         if not math.isfinite(src_fps) or src_fps <= 0:
             src_fps = 30.0
-        frame_stride = 3 if src_fps >= 48 else 2 if src_fps >= 24 else 1
+        frame_stride = max(1, int(round(src_fps / 12.0))) if src_fps >= 20 else 1
         output_fps = max(1.0, src_fps / frame_stride)
 
-        scale = min(1.0, 640.0 / orig_w)
+        scale = min(1.0, 480.0 / orig_w)
         out_w = max(2, int(orig_w * scale) // 2 * 2)
         out_h = max(2, int(orig_h * scale) // 2 * 2)
 
@@ -759,14 +759,19 @@ class HybridProcessor:
                     timings["model_loading_ms"] += (time.perf_counter() - stage_start) * 1000
                     while cap.isOpened():
                         stage_start = time.perf_counter()
-                        ret, frame = cap.read()
-                        timings["video_decoding_ms"] += (time.perf_counter() - stage_start) * 1000
-                        if not ret:
+                        grabbed = cap.grab()
+                        if not grabbed:
+                            timings["video_decoding_ms"] += (time.perf_counter() - stage_start) * 1000
                             break
                         frame_idx = frame_count
                         frame_count += 1
                         if frame_idx % frame_stride:
+                            timings["video_decoding_ms"] += (time.perf_counter() - stage_start) * 1000
                             continue
+                        ret, frame = cap.retrieve()
+                        timings["video_decoding_ms"] += (time.perf_counter() - stage_start) * 1000
+                        if not ret or frame is None:
+                            break
                         processed_frame_count += 1
                         ts_sec = frame_idx / src_fps
                         ts = int(ts_sec)
@@ -838,14 +843,19 @@ class HybridProcessor:
                 seen_rep_len = 0
                 while cap.isOpened():
                     stage_start = time.perf_counter()
-                    ret, frame = cap.read()
-                    timings["video_decoding_ms"] += (time.perf_counter() - stage_start) * 1000
-                    if not ret:
+                    grabbed = cap.grab()
+                    if not grabbed:
+                        timings["video_decoding_ms"] += (time.perf_counter() - stage_start) * 1000
                         break
                     frame_idx = frame_count
                     frame_count += 1
                     if frame_idx % frame_stride:
+                        timings["video_decoding_ms"] += (time.perf_counter() - stage_start) * 1000
                         continue
+                    ret, frame = cap.retrieve()
+                    timings["video_decoding_ms"] += (time.perf_counter() - stage_start) * 1000
+                    if not ret or frame is None:
+                        break
                     processed_frame_count += 1
                     ts_sec = frame_idx / src_fps
                     if (frame.shape[1], frame.shape[0]) != (out_w, out_h):
@@ -924,6 +934,7 @@ class HybridProcessor:
         avg_ms = ((time.perf_counter() - t_analyze_start) * 1000.0 / max(1, processed_frame_count))
         res = {
             "type": exercise_type,
+            "engine": resolved,
             "engine_used": resolved,
             "processed": True,
             "file_name": video_name_to_save,
