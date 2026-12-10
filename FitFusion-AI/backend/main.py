@@ -29,15 +29,17 @@ FRONTEND_DIST_DIR = _AXION_DIST if _AXION_DIST.exists() else (BACKEND_DIR.parent
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    def _bg_preload():
-        try:
-            print("Preloading FitFusion-AI Hybrid Pose Engines (RTMPose ONNX + MediaPipe ML)...")
-            processor.preload()
-            print("FitFusion-AI engines ready.")
-        except Exception as err:
-            print(f"Background preload warning: {err}")
+    # On memory-constrained hosts like Render (512 MB), lazy-load only the requested engine
+    if not os.environ.get("RENDER"):
+        def _bg_preload():
+            try:
+                print("Preloading FitFusion-AI Hybrid Pose Engines (RTMPose ONNX + MediaPipe ML)...")
+                processor.preload()
+                print("FitFusion-AI engines ready.")
+            except Exception as err:
+                print(f"Background preload warning: {err}")
 
-    threading.Thread(target=_bg_preload, daemon=True).start()
+        threading.Thread(target=_bg_preload, daemon=True).start()
     yield
     processor.stop_local_camera()
 
