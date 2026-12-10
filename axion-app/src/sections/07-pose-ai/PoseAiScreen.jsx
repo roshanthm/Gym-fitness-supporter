@@ -382,7 +382,8 @@ export default function PoseAiScreen() {
 
   const startPoseCamera = useCallback(async () => {
     setViewportError('');
-    if (!currentExercise || currentExercise.supported === false) {
+    const knownBackendExercise = ['squat', 'bicep_curl', 'lunge', 'plank', 'pushup', 'situp', 'lateral_raise', 'overhead_press', 'leg_raise', 'knee_raise', 'knee_press', 'crunch', 'pullup'].includes(selectedPoseId);
+    if ((!currentExercise && !knownBackendExercise) || currentExercise?.supported === false) {
       setViewportError('Selected exercise is unavailable or has an invalid config.');
       return;
     }
