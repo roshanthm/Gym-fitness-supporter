@@ -77,6 +77,7 @@ export default function PoseAiScreen() {
 
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraStarting, setCameraStarting] = useState(false);
+  const [inferenceUnavailable, setInferenceUnavailable] = useState(false);
   const [activeMode, setActiveMode] = useState(null); // 'browser' | 'local' | null
   const [annotatedFrame, setAnnotatedFrame] = useState('');
   const [localStreamUrl, setLocalStreamUrl] = useState('');
@@ -166,6 +167,7 @@ export default function PoseAiScreen() {
     const prevSid = sessionIdRef.current;
     setCameraActive(false);
     setActiveMode(null);
+    setInferenceUnavailable(false);
     setReconnecting(false);
     setLocalStreamUrl('');
 
@@ -223,6 +225,12 @@ export default function PoseAiScreen() {
       audio: false,
     });
     streamRef.current = stream;
+    stream.getVideoTracks().forEach((track) => {
+      track.addEventListener('ended', () => {
+        setViewportError('Camera disconnected. Check the device connection and restart the camera.');
+        stopPoseCamera();
+      }, { once: true });
+    });
 
     const videoEl = videoRef.current;
     if (!videoEl) {
@@ -233,9 +241,6 @@ export default function PoseAiScreen() {
     setAnnotatedFrame('');
     setHasBackendFrame(false);
     setReconnecting(false);
-    setActiveMode('browser');
-    setCameraActive(true);
-
     videoEl.srcObject = stream;
     try {
       await videoEl.play();
@@ -245,13 +250,13 @@ export default function PoseAiScreen() {
       }
     }
 
-    // Give slow webcams up to 2s to expose videoWidth/videoHeight without killing the stream
+    // Do not announce a working camera or start inference until real frames exist.
     if (!videoEl.videoWidth || !videoEl.videoHeight) {
-      await new Promise((resolve) => {
+      await new Promise((resolve, reject) => {
         const deadline = window.setTimeout(() => {
           cleanup();
-          resolve();
-        }, 2000);
+          reject(new Error('Camera permission was granted, but no video frames arrived. Check that the camera is not in use by another app.'));
+        }, 5000);
         const onReady = () => {
           if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
             window.clearTimeout(deadline);
@@ -260,6 +265,7 @@ export default function PoseAiScreen() {
           }
         };
         const cleanup = () => {
+          window.clearTimeout(deadline);
           videoEl.removeEventListener('loadedmetadata', onReady);
           videoEl.removeEventListener('loadeddata', onReady);
           videoEl.removeEventListener('playing', onReady);
@@ -270,6 +276,11 @@ export default function PoseAiScreen() {
         onReady();
       });
     }
+
+    // Publish the active preview only after the video element has real frames.
+    setActiveMode('browser');
+    setCameraActive(true);
+    setInferenceUnavailable(false);
 
     loopActiveRef.current = true;
     consecutiveErrRef.current = 0;
@@ -322,6 +333,7 @@ export default function PoseAiScreen() {
               if (loopActiveRef.current && seqAtStart === requestSeqRef.current) {
                 consecutiveErrRef.current = 0;
                 setReconnecting(false);
+                setInferenceUnavailable(false);
                 if (data.frame) setAnnotatedFrame(data.frame);
                 setHasBackendFrame(true);
                 setStats(data);
@@ -348,6 +360,10 @@ export default function PoseAiScreen() {
                 consecutiveErrRef.current += 1;
                 setReconnecting(true);
                 if (consecutiveErrRef.current >= 3) {
+                  setInferenceUnavailable(true);
+                  setHasBackendFrame(false);
+                  setRetainedError(null);
+                  setStats((previous) => ({ ...previous, pose_detected: false, pose_incomplete: true, skeleton: null, has_error: false, active_errors: [] }));
                   setViewportError(err.message || 'Backend pose analysis reconnecting...');
                 }
               }
@@ -457,18 +473,26 @@ export default function PoseAiScreen() {
   useEffect(() => {
     if (prevPoseIdRef.current === selectedPoseId) return;
     prevPoseIdRef.current = selectedPoseId;
-    stopPoseCamera();
+    // Changing exercise invalidates the current inference request, but must not
+    // tear down a healthy browser camera preview. The existing frame loop will
+    // continue with selectedRef's new exercise on its next tick.
+    if (cameraActive && activeMode === 'browser') {
+      abortCtrlRef.current?.abort();
+    } else {
+      stopPoseCamera();
+    }
     sessionIdRef.current = createSessionId();
     setViewportError('');
     setAnnotatedFrame('');
     setHasBackendFrame(false);
+    setInferenceUnavailable(false);
     prevRepsRef.current = 0;
     setStats({
       ...EMPTY_STATS,
       engine: currentExercise?.default_engine || 'hybrid',
       counter: selectedPoseId === 'bicep_curl' ? { left_counter: 0, right_counter: 0 } : 0,
     });
-  }, [selectedPoseId, currentExercise, stopPoseCamera]);
+  }, [selectedPoseId, currentExercise, stopPoseCamera, cameraActive, activeMode]);
 
   // Guided workout automatic set completion when real Pose AI count reaches target
   useEffect(() => {
@@ -875,6 +899,8 @@ export default function PoseAiScreen() {
       canvasRef={canvasRef}
       cameraActive={cameraActive}
       cameraStarting={cameraStarting}
+      cameraStream={streamRef.current}
+      inferenceUnavailable={inferenceUnavailable}
       activeMode={activeMode}
       cameraSource={cameraSource}
       setCameraSource={setCameraSource}

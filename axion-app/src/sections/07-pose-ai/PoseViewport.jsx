@@ -5,6 +5,8 @@ export default function PoseViewport({
   canvasRef,
   cameraActive,
   cameraStarting = false,
+  cameraStream = null,
+  inferenceUnavailable = false,
   activeMode,
   cameraSource,
   setCameraSource,
@@ -26,11 +28,10 @@ export default function PoseViewport({
 }) {
   const overlayCanvasRef = useRef(null);
 
-  const showAnnotatedImg =
-    cameraActive && activeMode === 'browser' && Boolean(annotatedFrame) && !stats?.skeleton;
   const showLocalImg =
     cameraActive && activeMode === 'local' && Boolean(localStreamUrl);
-  const showLiveVideo = cameraActive && activeMode === 'browser' && !showAnnotatedImg;
+  // The native webcam preview never depends on inference response state.
+  const showLiveVideo = cameraActive && activeMode === 'browser';
 
   const isUnsupported = currentExercise && currentExercise.supported === false;
   const guidance = currentExercise?.camera_guidance;
@@ -42,6 +43,21 @@ export default function PoseViewport({
     (missingList.length > 0
       ? `Missing ${missingList.join(', ')} — step back to fit required joints.`
       : 'Ensure full-body head-to-toe visibility');
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !cameraStream || !cameraActive || activeMode !== 'browser') return;
+    if (video.srcObject !== cameraStream) video.srcObject = cameraStream;
+    video.play().catch(() => {});
+  }, [cameraStream, cameraActive, activeMode, videoRef]);
+
+  const trackingLabel = inferenceUnavailable
+    ? 'TRACKING UNAVAILABLE'
+    : !hasBackendFrame
+      ? 'CAMERA READY'
+      : poseDetected && !stats?.pose_incomplete
+        ? 'TRACKING BODY'
+        : 'DETECTING BODY';
 
   // Draw lightweight 60fps skeleton overlay directly over the native <video> element
   useEffect(() => {
@@ -140,7 +156,7 @@ export default function PoseViewport({
         {cameraActive && activeMode === 'browser' && (
           <div className="absolute left-2.5 top-2.5 z-30 flex flex-wrap items-center gap-1.5 pointer-events-none">
             <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold tracking-wide backdrop-blur-md border ${poseDetected && !stats?.pose_incomplete ? 'bg-emerald-950/85 border-emerald-400/50 text-emerald-200' : 'bg-amber-950/85 border-amber-400/50 text-amber-200'}`}>
-              {poseDetected && !stats?.pose_incomplete ? '● TRACKING' : hasBackendFrame ? '● BODY NOT READY' : '● CONNECTING'}
+              {inferenceUnavailable ? '● TRACKING UNAVAILABLE' : `● ${trackingLabel}`}
             </span>
             {hasBackendFrame && <span className="px-2.5 py-1 rounded-full bg-[#0B1622]/85 border border-white/20 text-[10px] font-bold text-white backdrop-blur-md">
               {currentExercise?.name || 'Exercise'} · {typeof stats?.counter === 'object' ? (Number(stats.counter.left_counter || 0) + Number(stats.counter.right_counter || 0)) : Number(stats?.total_reps || 0)} reps
@@ -157,15 +173,6 @@ export default function PoseViewport({
           height={360}
           className="opacity-0 pointer-events-none"
         />
-
-        {/* Fallback annotated frame if skeleton landmarks aren't present */}
-        {showAnnotatedImg && (
-          <img
-            src={annotatedFrame}
-            alt="Backend AI pose analysis stream"
-            className="z-20"
-          />
-        )}
 
         {/* Real MJPEG stream (PC Stream) */}
         {showLocalImg && (
