@@ -107,6 +107,7 @@ export default function PoseAiScreen() {
   const inFlightRef = useRef(false);
   const consecutiveErrRef = useRef(0);
   const retainedErrUntilRef = useRef(0);
+  const cameraStartingRef = useRef(false);
 
   const prevRepsRef = useRef(0);
   const prevPoseIdRef = useRef(selectedPoseId);
@@ -229,28 +230,39 @@ export default function PoseAiScreen() {
       throw new Error('Video viewport not ready.');
     }
 
-    videoEl.srcObject = stream;
-    await videoEl.play();
-    if (videoEl.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !videoEl.videoWidth) {
-      await new Promise((resolve, reject) => {
-        const timeout = window.setTimeout(() => reject(new Error('Camera opened but produced no video frames. Check camera privacy settings and try again.')), 5000);
-        const onReady = () => {
-          if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
-            window.clearTimeout(timeout);
-            videoEl.removeEventListener('loadeddata', onReady);
-            resolve();
-          }
-        };
-        videoEl.addEventListener('loadeddata', onReady);
-        onReady();
-      });
-    }
-
     setAnnotatedFrame('');
     setHasBackendFrame(false);
     setReconnecting(false);
     setActiveMode('browser');
     setCameraActive(true);
+
+    const readyPromise = new Promise((resolve, reject) => {
+      const cleanup = () => {
+        videoEl.removeEventListener('loadedmetadata', onReady);
+        videoEl.removeEventListener('loadeddata', onReady);
+        videoEl.removeEventListener('canplay', onReady);
+      };
+      const timeout = window.setTimeout(() => {
+        cleanup();
+        reject(new Error('Camera opened but produced no video frames. Check camera privacy settings and try again.'));
+      }, 5000);
+      const onReady = () => {
+        if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0 && videoEl.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          window.clearTimeout(timeout);
+          cleanup();
+          resolve();
+        }
+      };
+      videoEl.addEventListener('loadedmetadata', onReady);
+      videoEl.addEventListener('loadeddata', onReady);
+      videoEl.addEventListener('canplay', onReady);
+      videoEl.srcObject = stream;
+      onReady();
+    });
+
+    await videoEl.play();
+    await readyPromise;
+
     loopActiveRef.current = true;
     consecutiveErrRef.current = 0;
     const seqAtStart = ++requestSeqRef.current;
@@ -381,6 +393,7 @@ export default function PoseAiScreen() {
   }, [stopPoseCamera]);
 
   const startPoseCamera = useCallback(async () => {
+    if (cameraStartingRef.current) return;
     setViewportError('');
     const knownBackendExercise = ['squat', 'bicep_curl', 'lunge', 'plank', 'pushup', 'situp', 'lateral_raise', 'overhead_press', 'leg_raise', 'knee_raise', 'knee_press', 'crunch', 'pullup'].includes(selectedPoseId);
     if ((!currentExercise && !knownBackendExercise) || currentExercise?.supported === false) {
@@ -388,9 +401,12 @@ export default function PoseAiScreen() {
       return;
     }
 
+    cameraStartingRef.current = true;
     setCameraStarting(true);
     try {
-      await stopPoseCamera();
+      if (streamRef.current || loopActiveRef.current || activeMode === 'local') {
+        await stopPoseCamera();
+      }
       sessionIdRef.current = createSessionId();
       prevRepsRef.current = 0;
 
@@ -411,9 +427,11 @@ export default function PoseAiScreen() {
           : err.message || 'Failed to start browser webcam.');
         await stopPoseCamera();
     } finally {
+      cameraStartingRef.current = false;
       setCameraStarting(false);
     }
   }, [
+    activeMode,
     cameraSource,
     currentExercise,
     selectedPoseId,
@@ -606,15 +624,16 @@ export default function PoseAiScreen() {
       showToast(`${ex.name} has an invalid backend config.`);
       return;
     }
-    const wasActive = cameraActive;
-    if (wasActive) {
+    if (cameraActive && activeMode === 'local') {
       await stopPoseCamera();
     }
     prevPoseIdRef.current = ex.id;
     syncExerciseForPose(ex.id);
+    sessionIdRef.current = createSessionId();
     setViewportError('');
     setAnnotatedFrame('');
     setHasBackendFrame(false);
+    setRetainedError(null);
     prevRepsRef.current = 0;
     setStats({
       ...EMPTY_STATS,

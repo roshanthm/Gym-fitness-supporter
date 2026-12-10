@@ -7,7 +7,7 @@
       "squat": 5
     },
     "2026-12-11": {
-      "bicep_curl": 8,
+      "bicep_curl": 15,
       "plank": 16
     }
   },
@@ -39,7 +39,14 @@
       "count": 16,
       "errors": 2,
       "source": "realtime"
+    },
+    {
+      "timestamp": "2026-12-11 01:52:33",
+      "exercise": "bicep_curl",
+      "count": 7,
+      "errors": 7,
+      "source": "video_upload"
     }
   ],
-  "last_updated": "2026-12-11 01:00:03"
+  "last_updated": "2026-12-11 01:52:33"
 }
