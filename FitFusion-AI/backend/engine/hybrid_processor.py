@@ -1,4 +1,5 @@
 import base64
+import logging
 import math
 import pickle
 import subprocess
@@ -31,6 +32,7 @@ from .rtmpose_engine import (
 )
 
 mp_pose = mp.solutions.pose
+logger = logging.getLogger(__name__)
 MP_BODY_EDGES = [
     [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
     [11, 23], [12, 24], [23, 24],
@@ -425,14 +427,17 @@ class HybridProcessor:
             },
         }
 
-    def _run_frame(self, sess: dict, exercise_type: str, bgr_frame: np.ndarray, draw_frame: bool = True):
+    def _run_frame(self, sess: dict, exercise_type: str, bgr_frame: np.ndarray, draw_frame: bool = True, stage_timings: dict | None = None):
         with sess["lock"]:
             t_start = time.perf_counter()
             elapsed = time.time() - sess["start_time"]
             if sess["engine"] == "hybrid":
                 rgb = cv2.cvtColor(bgr_frame, cv2.COLOR_BGR2RGB)
                 rgb.flags.writeable = False
+                stage_start = time.perf_counter()
                 results = sess["pose"].process(rgb)
+                if stage_timings is not None:
+                    stage_timings["pose_inference_ms"] = (time.perf_counter() - stage_start) * 1000
                 rgb.flags.writeable = True
                 annotated = bgr_frame if not draw_frame else cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
                 pose_ok = bool(results.pose_landmarks)
@@ -445,12 +450,15 @@ class HybridProcessor:
                         ],
                         "edges": MP_BODY_EDGES,
                     }
+                    stage_start = time.perf_counter()
                     det.detect(
                         mp_results=results,
                         image=annotated,
                         timestamp=int(elapsed),
                         elapsed_sec=elapsed,
                     )
+                    if stage_timings is not None:
+                        stage_timings["form_error_processing_ms"] = (time.perf_counter() - stage_start) * 1000
                     pose_valid = bool(getattr(det, "pose_valid", True))
                 else:
                     sess["last_skeleton"] = None
@@ -477,9 +485,13 @@ class HybridProcessor:
                 return annotated, self._extract_stats(sess, exercise_type, pose_valid)
 
             rtmpose = self._get_rtmpose()
+            stage_start = time.perf_counter()
             annotated, pose_ok, _ = rtmpose.infer_and_draw(
                 bgr_frame, sess["counter"], sess["config"], elapsed
             )
+            if stage_timings is not None:
+                stage_timings["pose_inference_ms"] = (time.perf_counter() - stage_start) * 1000
+                stage_timings["form_error_processing_ms"] = "included_in_pose_inference"
             if pose_ok:
                 sess["last_skeleton"] = {
                     "points": list(getattr(sess["counter"], "last_norm_kps", [])),
@@ -498,17 +510,29 @@ class HybridProcessor:
         engine_mode: str = "auto",
         include_frame: bool = True,
     ) -> dict:
+        timings = {}
+        request_start = time.perf_counter()
+        stage_start = time.perf_counter()
         arr = np.frombuffer(frame_bytes, dtype=np.uint8)
         image = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        timings["frame_preprocessing_ms"] = (time.perf_counter() - stage_start) * 1000
         if image is None:
             raise ValueError("Invalid image frame")
+        stage_start = time.perf_counter()
         sess = self._get_or_create_session(session_id, exercise_type, engine_mode)
-        annotated, stats = self._run_frame(sess, exercise_type, image, draw_frame=include_frame)
+        timings["model_loading_ms"] = (time.perf_counter() - stage_start) * 1000
+        annotated, stats = self._run_frame(sess, exercise_type, image, draw_frame=include_frame, stage_timings=timings)
+        stage_start = time.perf_counter()
         if include_frame:
             ok, encoded = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 80])
             if not ok:
                 raise RuntimeError("Failed to encode frame")
             stats["frame"] = "data:image/jpeg;base64," + base64.b64encode(encoded.tobytes()).decode("ascii")
+        timings["response_serialization_ms"] = (time.perf_counter() - stage_start) * 1000
+        timings["total_processor_ms"] = (time.perf_counter() - request_start) * 1000
+        logger.info("Pose AI realtime stages: %s", {
+            k: round(v, 1) if isinstance(v, (int, float)) else v for k, v in timings.items()
+        })
         return stats
 
     def reset_session(self, session_id: str, exercise_type: str, engine_mode: str = "auto") -> dict:
@@ -695,6 +719,9 @@ class HybridProcessor:
                 pass
 
     def analyze_video_file(self, video_path: str, video_name_to_save: str, exercise_type: str, engine_mode: str = "auto") -> dict:
+        request_start = time.perf_counter()
+        timings = {"model_loading_ms": 0.0, "video_decoding_ms": 0.0, "pose_inference_ms": 0.0,
+                   "form_error_processing_ms": 0.0, "video_writing_ms": 0.0, "h264_transcoding_ms": 0.0}
         resolved = self._resolve_engine(exercise_type, engine_mode)
         cap = cv2.VideoCapture(video_path)
         if not cap.isOpened():
@@ -723,11 +750,17 @@ class HybridProcessor:
 
         try:
             if resolved == "hybrid":
+                stage_start = time.perf_counter()
                 detector = self._create_detector(exercise_type)
+                timings["model_loading_ms"] += (time.perf_counter() - stage_start) * 1000
                 seen_rep_len = 0
+                stage_start = time.perf_counter()
                 with mp_pose.Pose(min_detection_confidence=0.6, min_tracking_confidence=0.6) as pose:
+                    timings["model_loading_ms"] += (time.perf_counter() - stage_start) * 1000
                     while cap.isOpened():
+                        stage_start = time.perf_counter()
                         ret, frame = cap.read()
+                        timings["video_decoding_ms"] += (time.perf_counter() - stage_start) * 1000
                         if not ret:
                             break
                         frame_idx = frame_count
@@ -742,12 +775,16 @@ class HybridProcessor:
 
                         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                         rgb.flags.writeable = False
+                        stage_start = time.perf_counter()
                         results = pose.process(rgb)
+                        timings["pose_inference_ms"] += (time.perf_counter() - stage_start) * 1000
                         rgb.flags.writeable = True
                         annotated = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
                         if results.pose_landmarks:
+                            stage_start = time.perf_counter()
                             detector.detect(mp_results=results, image=annotated, timestamp=ts, elapsed_sec=ts_sec)
+                            timings["form_error_processing_ms"] += (time.perf_counter() - stage_start) * 1000
                         else:
                             if hasattr(detector, "break_continuity"):
                                 detector.break_continuity()
@@ -764,7 +801,9 @@ class HybridProcessor:
                                 pass
                             seen_rep_len += 1
 
+                        stage_start = time.perf_counter()
                         writer.write(annotated)
+                        timings["video_writing_ms"] += (time.perf_counter() - stage_start) * 1000
 
                 handled = detector.handle_detected_results(video_name=video_name_to_save)
                 details = handled[0] if isinstance(handled, tuple) else handled
@@ -791,12 +830,16 @@ class HybridProcessor:
                     extra_meta["low_back_sec"] = round(float(getattr(detector, "low_back_sec", 0.0)), 2)
                     extra_meta["high_back_sec"] = round(float(getattr(detector, "high_back_sec", 0.0)), 2)
             else:
+                stage_start = time.perf_counter()
                 cfg = load_exercises_config()[exercise_type]
                 counter_obj = AngleExerciseCounter(exercise_type, cfg)
                 rtmpose = self._get_rtmpose()
+                timings["model_loading_ms"] += (time.perf_counter() - stage_start) * 1000
                 seen_rep_len = 0
                 while cap.isOpened():
+                    stage_start = time.perf_counter()
                     ret, frame = cap.read()
+                    timings["video_decoding_ms"] += (time.perf_counter() - stage_start) * 1000
                     if not ret:
                         break
                     frame_idx = frame_count
@@ -808,7 +851,9 @@ class HybridProcessor:
                     if (frame.shape[1], frame.shape[0]) != (out_w, out_h):
                         frame = cv2.resize(frame, (out_w, out_h), interpolation=cv2.INTER_AREA)
 
+                    stage_start = time.perf_counter()
                     annotated, _, _ = rtmpose.infer_and_draw(frame, counter_obj, cfg, ts_sec)
+                    timings["pose_inference_ms"] += (time.perf_counter() - stage_start) * 1000
 
                     while seen_rep_len < len(counter_obj.rep_records):
                         rec = counter_obj.rep_records[seen_rep_len]
@@ -820,7 +865,9 @@ class HybridProcessor:
                             pass
                         seen_rep_len += 1
 
+                    stage_start = time.perf_counter()
                     writer.write(annotated)
+                    timings["video_writing_ms"] += (time.perf_counter() - stage_start) * 1000
 
                 details = []
                 for idx, err in enumerate(counter_obj.results):
@@ -849,8 +896,20 @@ class HybridProcessor:
             cap.release()
             writer.release()
 
+        transcode_ok = None
         if writer_codec != "avc1":
-            self._transcode_to_h264(save_path)
+            stage_start = time.perf_counter()
+            transcode_ok = self._transcode_to_h264(save_path)
+            timings["h264_transcoding_ms"] = (time.perf_counter() - stage_start) * 1000
+
+        stage_start = time.perf_counter()
+        check_cap = cv2.VideoCapture(str(save_path))
+        output_valid = check_cap.isOpened()
+        if output_valid:
+            output_valid, _ = check_cap.read()
+            output_valid = bool(output_valid)
+        check_cap.release()
+        timings["output_validation_ms"] = (time.perf_counter() - stage_start) * 1000
 
         formatted_details = [
             {
@@ -881,4 +940,14 @@ class HybridProcessor:
             "rep_records": rep_records,
         }
         res.update(extra_meta)
+        timings["total_request_ms"] = (time.perf_counter() - request_start) * 1000
+        if resolved == "rtmpose":
+            timings["form_error_processing_ms"] = "included_in_pose_inference"
+        logger.info("Pose AI video stages: %s", {
+            "engine": resolved, "writer_codec": writer_codec,
+            "transcode_attempted": writer_codec != "avc1", "transcode_succeeded": transcode_ok,
+            "output_valid": output_valid, "decoded_frames": frame_count,
+            "processed_frames": processed_frame_count,
+            **{k: round(v, 1) if isinstance(v, (int, float)) else v for k, v in timings.items()},
+        })
         return res

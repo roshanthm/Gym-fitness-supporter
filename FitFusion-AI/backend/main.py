@@ -1,10 +1,12 @@
 from contextlib import asynccontextmanager
 from datetime import datetime
 import json
+import logging
 import os
 from pathlib import Path
 import tempfile
 import threading
+import time
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,6 +19,8 @@ from engine.detectors.utils import BACKEND_DIR, DEMO_DIR, MEDIA_DIR, STATIC_DIR
 from engine.hybrid_processor import HybridProcessor
 from engine.training_history import TrainingHistoryStore
 from engine.workout_tracker import WorkoutTracker
+
+logger = logging.getLogger(__name__)
 
 processor = HybridProcessor()
 tracker = WorkoutTracker()
@@ -121,6 +125,7 @@ async def realtime_frame(
     include_frame: bool = Query(True),
     frame: UploadFile = File(...),
 ):
+    request_start = time.perf_counter()
     try:
         raw = await frame.read()
         result = processor.process_realtime_frame(
@@ -130,8 +135,15 @@ async def realtime_frame(
             engine_mode=engine,
             include_frame=include_frame,
         )
-        return JSONResponse(result)
+        serialization_start = time.perf_counter()
+        response = JSONResponse(result)
+        serialization_ms = (time.perf_counter() - serialization_start) * 1000
+        logger.info("Pose AI realtime request complete: type=%s session=%s bytes=%s response_serialization_ms=%.1f total_request_ms=%.1f",
+                    type, session_id, len(raw), serialization_ms, (time.perf_counter() - request_start) * 1000)
+        return response
     except Exception as e:
+        logger.exception("Pose AI realtime request failed: type=%s session=%s total_request_ms=%.1f",
+                         type, session_id, (time.perf_counter() - request_start) * 1000)
         raise HTTPException(status_code=400, detail=str(e))
 
 
@@ -185,6 +197,7 @@ async def upload_video(
     engine: str = Query("auto"),
     file: UploadFile = File(...),
 ):
+    request_start = time.perf_counter()
     temp_path = None
     try:
         _, ext = os.path.splitext(file.filename or "video.mp4")
@@ -209,8 +222,13 @@ async def upload_video(
             )
         except Exception:
             pass
-        return JSONResponse(result)
+        response = JSONResponse(result)
+        logger.info("Pose AI upload request complete: type=%s engine=%s bytes=%s total_request_ms=%.1f",
+                    type, engine, os.path.getsize(temp_path), (time.perf_counter() - request_start) * 1000)
+        return response
     except Exception as e:
+        logger.exception("Pose AI upload request failed: type=%s engine=%s total_request_ms=%.1f",
+                         type, engine, (time.perf_counter() - request_start) * 1000)
         raise HTTPException(status_code=400, detail=str(e))
     finally:
         if temp_path and os.path.exists(temp_path):
@@ -226,6 +244,7 @@ def analyze_demo(
     type: str = Query(...),
     engine: str = Query("auto"),
 ):
+    request_start = time.perf_counter()
     safe_name = os.path.basename(demo_name)
     demo_path = DEMO_DIR / safe_name
     if not demo_path.exists():
@@ -233,12 +252,17 @@ def analyze_demo(
 
     stamp = datetime.now().strftime("%Y%m%d%H%M%S%f")
     out_name = f"fitfusion_{type}_{stamp}.mp4"
-    result = processor.analyze_video_file(
-        video_path=str(demo_path),
-        video_name_to_save=out_name,
-        exercise_type=type,
-        engine_mode=engine,
-    )
+    try:
+        result = processor.analyze_video_file(
+            video_path=str(demo_path),
+            video_name_to_save=out_name,
+            exercise_type=type,
+            engine_mode=engine,
+        )
+    except Exception:
+        logger.exception("Pose AI demo request failed: demo=%s type=%s engine=%s total_request_ms=%.1f",
+                         safe_name, type, engine, (time.perf_counter() - request_start) * 1000)
+        raise
     try:
         training_history.record_video_analysis(
             result,
@@ -247,7 +271,10 @@ def analyze_demo(
         )
     except Exception:
         pass
-    return JSONResponse(result)
+    response = JSONResponse(result)
+    logger.info("Pose AI demo request complete: demo=%s type=%s engine=%s total_request_ms=%.1f",
+                safe_name, type, engine, (time.perf_counter() - request_start) * 1000)
+    return response
 
 
 @app.get("/api/video/demo-download")
